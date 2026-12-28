@@ -54,16 +54,28 @@ pub(super) fn new_store(folders_first: &Rc<Cell<bool>>) -> gtk::ListStore {
     store
 }
 
+/// The kind of files the file chooser shows, if not all.
+pub(super) type FileFilter = Rc<RefCell<Option<crate::chooser::Filter>>>;
+
 /// The icon view, for the filter's row-deleted fix, once it's made.
 pub(super) type IconViewRef = Rc<RefCell<Option<glib::WeakRef<gtk::IconView>>>>;
 
 /// The filter over `store` (hidden items left out unless `show_hidden`),
-/// and where the icon view is to be noted for its fix (see below).
-pub(super) fn new_filter_for(store: &gtk::ListStore, show_hidden: &Rc<Cell<bool>>) -> (gtk::TreeModelFilter, IconViewRef) {
+/// and files not of the `kinds` the file chooser shows), and where the icon
+/// view is to be noted for its fix (see below).
+pub(super) fn new_filter_for(store: &gtk::ListStore, show_hidden: &Rc<Cell<bool>>, kinds: &FileFilter) -> (gtk::TreeModelFilter, IconViewRef) {
     let filter = new_filter(store);
     {
-        let sh = show_hidden.clone();
-        filter.set_visible_func(move |m, it| sh.get() || !m.gv::<bool>(it, COL_HIDDEN as i32));
+        let (sh, kinds) = (show_hidden.clone(), kinds.clone());
+        filter.set_visible_func(move |m, it| {
+            if !sh.get() && m.gv::<bool>(it, COL_HIDDEN as i32) {
+                return false;
+            }
+            match kinds.borrow().as_ref() {
+                Some(f) if !m.gv::<bool>(it, COL_IS_DIR as i32) => f.matches(&m.gv::<String>(it, COL_NAME as i32), &m.gv::<String>(it, COL_CTYPE as i32)),
+                _ => true,
+            }
+        });
     }
 
     // GtkIconView's row-deleted handler (GTK 3.24) gives up a reference
@@ -107,7 +119,8 @@ pub(super) struct ListColumns {
 
 /// The name column, put in `tree_view` (icons of `list_size`), and the
 /// detail columns, put in when first shown (see apply_column_choice).
-pub(super) fn list_columns(tree_view: &gtk::TreeView, list_size: &Rc<Cell<i32>>) -> ListColumns {
+/// `folders_only`: files are greyed out (the file chooser choosing folders).
+pub(super) fn list_columns(tree_view: &gtk::TreeView, list_size: &Rc<Cell<i32>>, folders_only: &Rc<Cell<bool>>) -> ListColumns {
     let name_col = gtk::TreeViewColumn::new();
     name_col.set_title(&tr("Name"));
     name_col.set_expand(true);
@@ -120,15 +133,17 @@ pub(super) fn list_columns(tree_view: &gtk::TreeView, list_size: &Rc<Cell<i32>>)
     CellLayoutExt::pack_start(&name_col, &list_text, true);
     CellLayoutExt::add_attribute(&name_col, &list_text, "text", COL_NAME as i32);
     {
-        let sz = list_size.clone();
+        let (sz, only) = (list_size.clone(), folders_only.clone());
         CellLayoutExt::set_cell_data_func(
             &name_col,
             &list_pix,
             Some(Box::new(move |_, cell, m, it| {
                 // Its size is fixed: the picture is needed only when drawn.
-                cell.set_property("pixbuf", if icons::drawing() { row_pixbuf(m, it, sz.get()) } else { None });
+                let picture = if icons::drawing() { row_pixbuf(m, it, sz.get()) } else { None };
+                cell.set_property("pixbuf", if greyed(&only, m, it) { picture.map(|p| faded(&p, crate::iconlabel::FAINT)) } else { picture });
             })),
         );
+        grey_files(&name_col, &list_text, folders_only);
     }
     // In the columns view, folders get an arrow, as in Finder.
     let columns_mode = Rc::new(Cell::new(false));
@@ -168,13 +183,19 @@ pub(super) fn list_columns(tree_view: &gtk::TreeView, list_size: &Rc<Cell<i32>>)
             _ => None,
         };
         match held {
-            Some(col) => CellLayoutExt::add_attribute(&c, &r, "text", col as i32),
+            Some(col) => {
+                CellLayoutExt::add_attribute(&c, &r, "text", col as i32);
+                grey_files(&c, &r, folders_only);
+            }
             None => {
-                let id = d.id;
+                let (id, only) = (d.id, folders_only.clone());
                 CellLayoutExt::set_cell_data_func(
                     &c,
                     &r,
-                    Some(Box::new(move |_, cell, m, it| cell.set_property("text", crate::details::text(id, m, it)))),
+                    Some(Box::new(move |_, cell, m, it| {
+                        cell.set_property("text", crate::details::text(id, m, it));
+                        cell.set_sensitive(!greyed(&only, m, it));
+                    })),
                 );
             }
         }
@@ -195,6 +216,20 @@ pub(super) fn list_columns(tree_view: &gtk::TreeView, list_size: &Rc<Cell<i32>>)
         c.set_clickable(true);
     }
     ListColumns { name_col, list_pix, list_text, columns_mode, detail_cols, fit_cols, sort_cols }
+}
+
+/// Whether this row is a file where only folders can be chosen.
+pub(super) fn greyed(folders_only: &Cell<bool>, m: &gtk::TreeModel, it: &gtk::TreeIter) -> bool {
+    folders_only.get() && !m.gv::<bool>(it, COL_IS_DIR as i32)
+}
+
+/// Has a column's text greyed out for such rows (only the file chooser has
+/// any: elsewhere the text is all there is to set).
+fn grey_files(column: &gtk::TreeViewColumn, cell: &gtk::CellRendererText, folders_only: &Rc<Cell<bool>>) {
+    if crate::chooser::active() {
+        let only = folders_only.clone();
+        CellLayoutExt::set_cell_data_func(column, cell, Some(Box::new(move |_, cell, m, it| cell.set_sensitive(!greyed(&only, m, it)))));
+    }
 }
 
 /// The bar over the Trash's items, with Restore and Empty Trash. The

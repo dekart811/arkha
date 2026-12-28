@@ -294,9 +294,11 @@ impl Pane {
             });
         }
         {
-            let block = self.tv_block.clone();
-            tv.selection()
-                .set_select_function(Some(Box::new(move |_, _, _, _| !block.get())));
+            let (block, only) = (self.tv_block.clone(), self.folders_only.clone());
+            tv.selection().set_select_function(Some(Box::new(move |_, m, path, selected| {
+                // Files can't be picked where the file chooser takes folders.
+                !block.get() && (selected || !only.get() || m.iter(path).is_none_or(|it| !build::greyed(&only, m, &it)))
+            })));
         }
         {
             let w = w.clone();

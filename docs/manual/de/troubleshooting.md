@@ -21,6 +21,7 @@ Vorschaubilder werden in `~/.cache/thumbnails` aufbewahrt, geteilt mit Caja und 
 | Aus einer Archivverwaltung gezogene Dateien werden nicht entpackt | Das hängt von der Archivverwaltung ab. Aus Ark von KDE klappt es unter X11 und Wayland. Engrampa, Xarchiver und ältere File-Roller-Versionen verwenden XDS, das nur zwischen X11-Programmen funktioniert: Unter Wayland beenden Sie beide und starten sie über XWayland, etwa mit `GDK_BACKEND=x11 engrampa` und `GDK_BACKEND=x11 arkha`. File Roller ab Version 44 kann gar keine Dateien herausziehen lassen. |
 | Laufwerke werden eingehängt, obwohl das Einhängen abgeschaltet ist | Ein anderer Automounter (udiskie, devmon, ldm, udisks-glue) läuft; Arkha sagt Ihnen einmal Bescheid, wenn es einen findet. Beenden Sie ihn oder lassen Sie ihn das Einhängen übernehmen. |
 | Programme öffnen Ordner in einer anderen Dateiverwaltung | Machen Sie Arkha zur Standardanwendung für Ordner: siehe [Das Fenster](window.md#arkha-zur-dateiverwaltung-machen). |
+| Ein Programm verwendet Arkhas Dateidialog nicht | Es muss ihn vom Desktop bekommen, und `xdg-desktop-portal` muss installiert sein: siehe [Dateidialoge](file-dialogs.md#für-andere-programme). Starten Sie das Programm nach dem Anhaken neu. |
 | Die Sprache hat sich nicht geändert | Sie ändert sich beim nächsten Start von Arkha. |
 
 ## Wo Arkha seine Einstellungen aufbewahrt
@@ -29,6 +30,7 @@ Vorschaubilder werden in `~/.cache/thumbnails` aufbewahrt, geteilt mit Caja und 
 |---|---|
 | `~/.config/arkha/arkha.conf` | Die Einstellungen |
 | `~/.config/arkha/folders.conf` | Die Ansicht und Sortierung jedes Ordners |
+| `~/.config/arkha/chooser.conf` | Größe, Ansicht und Spalten der Dateidialoge |
 | `~/.config/arkha/actions.conf` | Ihre eigenen Befehle im Kontextmenü |
 | `~/.config/arkha/thumbnailers.conf` | Ihre eigenen Vorschauerzeuger |
 
@@ -38,6 +40,7 @@ Manches teilt Arkha mit Caja und anderen Programmen und bewahrt es dort auf, wo 
 - Vorschaubilder: `~/.cache/thumbnails`
 - Notizen, Embleme, eigene Symbole und Ordnerhintergründe: in den Metadaten von GVfs, wie Caja sie aufbewahrt
 - Ihre eigenen Embleme: dort, wo Caja sie aufbewahrt
+- Wessen Dateidialoge andere Programme bekommen: `~/.config/xdg-desktop-portal`
 
 Die Einstellungsdateien sind reiner Text und lassen sich bearbeiten, während Arkha nicht läuft. Manche Einstellungen gibt es nur dort, nicht in den Einstellungen, etwa die Zurück- und Vor-Tasten der Maus (`mouse_back_button`, `mouse_forward_button` und `mouse_extra_buttons`, unter `[General]`).
 

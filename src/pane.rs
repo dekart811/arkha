@@ -195,6 +195,9 @@ pub struct RowInfo {
     pub orig: String,
 }
 
+/// How many of the files used last are shown.
+const RECENT_MOST: usize = 200;
+
 /// Whether a list view column header is held down (maybe being dragged).
 static HEADER_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -635,6 +638,12 @@ pub struct Pane {
     icons_place: RefCell<Option<IconsPlace>>,
     /// A selection change waits to be passed on (see emit).
     selection_pending: Cell<bool>,
+    /// The file chooser's: the kind of files shown (None: all), and
+    /// whether files are greyed out, only folders being chosen.
+    file_filter: build::FileFilter,
+    folders_only: Rc<Cell<bool>>,
+    /// The files used last are shown, in that order (see load_recent).
+    recent_order: Cell<bool>,
     /// The open folder's display name, by its URI: asking for it is a
     /// round trip to where the folder is.
     folder_name: RefCell<Option<(String, String)>>,
@@ -650,7 +659,9 @@ impl Pane {
 
         let store = build::new_store(&folders_first);
 
-        let (filter, icon_view_ref) = build::new_filter_for(&store, &show_hidden);
+        let file_filter: build::FileFilter = Rc::default();
+        let folders_only = Rc::new(Cell::new(false));
+        let (filter, icon_view_ref) = build::new_filter_for(&store, &show_hidden, &file_filter);
 
         // ---- icon view
         let icon_view = crate::iconview::IconView::with_model(&filter);
@@ -691,10 +702,11 @@ impl Pane {
             let captions = captions.clone();
             let columns = icon_columns.clone();
             let iv = icon_view.clone();
-            let (shown, hit_off, drop_path, label) = (labels_shown.clone(), hit_off.clone(), drop_path.clone(), label.clone());
+            let (shown, hit_off, drop_path, label, only) = (labels_shown.clone(), hit_off.clone(), drop_path.clone(), label.clone(), folders_only.clone());
             let fill: CellFill = Rc::new(move |cell, m, it| {
                     cell.set_visible(shown.get() && !hit_off.get());
                     label.set_drop_target(drop_path.borrow().as_ref().is_some_and(|d| m.path(it).as_ref() == Some(d)));
+                    label.set_faint(build::greyed(&only, m, it));
                     label.set_hidden(hidden.borrow().as_deref().is_some_and(|u| m.gv::<String>(it, COL_URI as i32) == u));
                     if iv.item_orientation() == gtk::Orientation::Horizontal {
                         label.set_label_text(value_str(&m.value(it, COL_NAME as i32)));
@@ -710,7 +722,7 @@ impl Pane {
             let lsz = list_size.clone();
             let tsz = thumb_size.clone();
             let iv = icon_view.clone();
-            let (hit_off, drop_path, image) = (hit_off.clone(), drop_path.clone(), image.clone());
+            let (hit_off, drop_path, image, only) = (hit_off.clone(), drop_path.clone(), image.clone(), folders_only.clone());
             let fill: CellFill = Rc::new(move |cell, m, it| {
                     cell.set_visible(!hit_off.get());
                     image.set_drop_target(drop_path.borrow().as_ref().is_some_and(|d| m.path(it).as_ref() == Some(d)));
@@ -726,7 +738,8 @@ impl Pane {
                     let thumb = icon_view_thumb(m, it);
                     let (w, h) = icon_view_dims(thumb.as_ref(), sz.get(), tsz.get());
                     cell.set_fixed_size(w, h);
-                    image.set_picture(if drawn { icon_view_pixbuf(m, it, thumb, sz.get(), tsz.get()) } else { None });
+                    let picture = if drawn { icon_view_pixbuf(m, it, thumb, sz.get(), tsz.get()) } else { None };
+                    image.set_picture(if build::greyed(&only, m, it) { picture.map(|p| faded(&p, crate::iconlabel::FAINT)) } else { picture });
             });
             pix_fill = fill.clone();
             CellLayoutExt::set_cell_data_func(&icon_view, &icon_pix, Some(Box::new(move |_, cell, m, it| fill(cell, m, it))));
@@ -765,7 +778,7 @@ impl Pane {
             }
             Some(false.to_value())
         });
-        let build::ListColumns { name_col, list_pix, list_text, columns_mode, detail_cols, fit_cols, sort_cols } = build::list_columns(&tree_view, &list_size);
+        let build::ListColumns { name_col, list_pix, list_text, columns_mode, detail_cols, fit_cols, sort_cols } = build::list_columns(&tree_view, &list_size, &folders_only);
 
         let sw_icons = gtk::ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
         // Scrollbars beside the items, as in Caja, not over them.
@@ -966,6 +979,9 @@ impl Pane {
             closed: Cell::new(false),
             me: RefCell::new(std::rc::Weak::new()),
             selection_pending: Cell::new(false),
+            file_filter,
+            folders_only,
+            recent_order: Cell::new(false),
             folder_name: RefCell::new(None),
         });
         *pane.me.borrow_mut() = Rc::downgrade(&pane);
@@ -1224,6 +1240,9 @@ impl Pane {
         if f.uri() == "trash:///" {
             return tr("Trash");
         }
+        if self.is_recent() {
+            return tr("Recent");
+        }
         if f.path().map(|p| p == std::path::Path::new("/")).unwrap_or(false) {
             return tr("File System");
         }
@@ -1253,8 +1272,9 @@ impl Pane {
         if !cur.equal(file) || self.is_searching() {
             self.back.borrow_mut().push(self.place());
             self.fwd.borrow_mut().clear();
-            // Select the folder we came from when going up.
-            if cur.has_parent(Some(file)) && !self.is_searching() {
+            // Select the folder we came from when going up. Not where folders
+            // are chosen: it, not the one gone to, would be the one chosen.
+            if cur.has_parent(Some(file)) && !self.is_searching() && !self.folders_only.get() {
                 *self.pending_select.borrow_mut() = vec![cur.uri().to_string()];
             }
         }
@@ -1269,7 +1289,7 @@ impl Pane {
     pub fn go_back(self: &Rc<Self>) {
         let Some(prev) = self.back.borrow_mut().pop() else { return };
         let cur = self.place();
-        if cur.search.is_none() && prev.search.is_none() && cur.folder.has_parent(Some(&prev.folder)) {
+        if cur.search.is_none() && prev.search.is_none() && cur.folder.has_parent(Some(&prev.folder)) && !self.folders_only.get() {
             *self.pending_select.borrow_mut() = vec![cur.folder.uri().to_string()];
         }
         self.fwd.borrow_mut().push(cur);
@@ -1358,6 +1378,14 @@ impl Pane {
         self.emit(Event::Loading(true));
         self.read_attrs_wanted();
         let attrs = self.attrs();
+        if self.is_recent() {
+            self.load_recent(gen, attrs);
+            return;
+        }
+        if self.recent_order.replace(false) {
+            let (by, desc) = config::with(|s| (s.sort_by.clone(), s.sort_desc));
+            self.apply_sort(&by, desc);
+        }
 
         let weak = Rc::downgrade(self);
         glib::MainContext::default().spawn_local(async move {
@@ -1424,6 +1452,61 @@ impl Pane {
         });
     }
 
+    /// Recent (the file chooser's): the files programs opened last, the
+    /// latest first, or where folders are chosen the folders they're in.
+    /// From the desktop's own list, not GVfs's recent:///, whose items are
+    /// links, and which isn't always there.
+    fn load_recent(self: &Rc<Self>, gen: u64, attrs: String) {
+        let mut items: Vec<(i64, String)> = gtk::RecentManager::default()
+            .map(|m| m.items())
+            .unwrap_or_default()
+            .iter()
+            .filter(|i| !i.is_private_hint())
+            .filter_map(|i| Some((i.modified().max(i.visited()), i.uri()?.to_string())))
+            .collect();
+        items.sort_by_key(|a| std::cmp::Reverse(a.0));
+        let mut found: Vec<(String, String)> = vec![];
+        for (_, uri) in items {
+            let mut f = gio::File::for_uri(&uri);
+            // Those on servers aren't asked for: that could take long.
+            if !f.is_native() {
+                continue;
+            }
+            if self.folders_only.get() {
+                let Some(folder) = f.parent() else { continue };
+                f = folder;
+            }
+            let (Some(parent), Some(name)) = (f.parent(), f.basename()) else { continue };
+            let item = (parent.uri().to_string(), name.to_string_lossy().to_string());
+            if !found.contains(&item) {
+                found.push(item);
+            }
+            if found.len() >= RECENT_MOST {
+                break;
+            }
+        }
+        let w = Rc::downgrade(self);
+        glib::MainContext::default().spawn_local(async move {
+            let order: std::collections::HashMap<String, usize> =
+                found.iter().enumerate().map(|(i, (parent, name))| (gio::File::for_uri(parent).child(name).uri().to_string(), i)).collect();
+            // (Files gone since aren't among them.)
+            let mut rows = read_infos(found, &attrs).await;
+            rows.sort_by_key(|(parent, i)| order.get(parent.child(i.name()).uri().as_str()).copied().unwrap_or(usize::MAX));
+            let Some(p) = w.upgrade() else { return };
+            if p.gen.get() != gen {
+                return;
+            }
+            // As they come, until a column is clicked to sort by it.
+            p.recent_order.set(true);
+            p.store.set_unsorted();
+            for (_, col) in &p.sort_cols {
+                col.set_sort_indicator(false);
+            }
+            p.add_rows(rows, true);
+            p.finish_load(gen);
+        });
+    }
+
     /// Mounts the location `file` is on, as Caja does when a network
     /// location isn't mounted yet, with GTK's dialog for a password or a
     /// question (a new server's key); then reads the folder again.
@@ -1463,8 +1546,9 @@ impl Pane {
         // The columns view's "Empty folder" waits for the loading to end.
         self.tree_view.queue_draw();
         let file = self.current();
+        let recent = self.is_recent();
         // monitor
-        if let Ok(m) = file.monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE) {
+        if let Some(m) = (!recent).then(|| file.monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE).ok()).flatten() {
             m.set_rate_limit(400);
             let w = Rc::downgrade(self);
             m.connect_changed(move |_, f, other, ev| {
@@ -1495,6 +1579,12 @@ impl Pane {
         let taken = self.pending_rename.borrow_mut().take();
         if let Some(uri) = taken {
             self.start_rename(&uri);
+        }
+        if recent {
+            // No folder: nothing of its own to read.
+            self.emit(Event::Loading(false));
+            self.emit(Event::Selection);
+            return;
         }
         self.count_dir_items(gen);
         self.read_metadata(gen);
@@ -2849,6 +2939,11 @@ impl Pane {
             if !shown.contains(&"location") {
                 shown.push("location");
             }
+        } else if self.is_recent() {
+            // Where each file is comes first: there's nothing else to tell
+            // two of the same name apart.
+            shown.retain(|c| *c != "location");
+            shown.insert(0, "location");
         } else if self.is_trash() {
             shown.extend(["trashed", "orig"]);
         }
@@ -3688,6 +3783,31 @@ impl Pane {
         self.select_uris(&sel);
     }
 
+    /// Sets the view up for the file chooser: one item selected at a time
+    /// unless `several`, files greyed out if only `folders` are chosen.
+    pub fn choose(&self, several: bool, folders: bool) {
+        if !several {
+            self.icon_view.set_selection_mode(gtk::SelectionMode::Single);
+            self.tree_view.set_rubber_banding(false);
+            self.tree_view.selection().set_mode(gtk::SelectionMode::Single);
+        }
+        self.folders_only.set(folders);
+    }
+
+    /// Shows only files of this kind, besides folders (None: all).
+    pub fn set_file_filter(&self, filter: Option<crate::chooser::Filter>) {
+        if *self.file_filter.borrow() == filter {
+            return;
+        }
+        *self.file_filter.borrow_mut() = filter;
+        self.refilter();
+        self.emit(Event::Selection);
+    }
+
+    pub fn is_recent(&self) -> bool {
+        crate::chooser::is_recent(&self.current())
+    }
+
     pub fn set_folders_first(&self, v: bool) {
         self.folders_first.set(v);
         let (n, d) = self.sort_state();
@@ -4257,7 +4377,7 @@ impl Pane {
         match sel.len() {
             0 => {
                 let mut s = fill(&trn("{n} item", "{n} items", visible as u64), &[("n", &visible)]);
-                if !self.show_hidden.get() && hidden > 0 && config::with(|s| s.status_hidden) {
+                if !self.show_hidden.get() && hidden > 0 && self.file_filter.borrow().is_none() && config::with(|s| s.status_hidden) {
                     s.push_str(&fill(&tr(" ({n} hidden)"), &[("n", &hidden)]));
                 }
                 s + &listed + &free

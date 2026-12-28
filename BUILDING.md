@@ -44,7 +44,7 @@ The AUR packages are in `packaging/aur/`, each folder with its `PKGBUILD` and `.
 
 - `arkha` builds the latest release from its sources (GitHub's tarball of the tag `v<version>`);
 - `arkha-git` builds the newest commit on `master`;
-- `arkha-bin` installs the release's prebuilt program (`arkha-<version>-x86_64.tar.gz` on the release page: `arkha`, `arkha.desktop`, `arkha.svg`, the AppStream metainfo, `locale/`, `manual/`, `LICENSE` and `README.md` in a folder `arkha-<version>-x86_64/`).
+- `arkha-bin` installs the release's prebuilt program (`arkha-<version>-x86_64.tar.gz` on the release page: `arkha`, `arkha.desktop`, `arkha.svg`, the AppStream metainfo, from 1.4.0 on `arkha.portal` and `org.freedesktop.impl.portal.desktop.arkha.service`, `locale/`, `manual/`, `LICENSE` and `README.md` in a folder `arkha-<version>-x86_64/`).
 
 Any of the three can be installed instead of the others. After changing a `PKGBUILD`, write its `.SRCINFO` again with `makepkg --printsrcinfo > .SRCINFO`.
 

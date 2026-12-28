@@ -22,6 +22,9 @@ install -Dm755 target/release/arkha "$stage/usr/bin/arkha"
 install -Dm644 arkha.desktop "$stage/usr/share/applications/arkha.desktop"
 install -Dm644 data/arkha.svg "$stage/usr/share/icons/hicolor/scalable/apps/arkha.svg"
 install -Dm644 data/io.github.dekart811.Arkha.metainfo.xml "$stage/usr/share/metainfo/io.github.dekart811.Arkha.metainfo.xml"
+# Its file dialogs for other programs, through the desktop's portal.
+install -Dm644 packaging/portal/arkha.portal "$stage/usr/share/xdg-desktop-portal/portals/arkha.portal"
+install -Dm644 packaging/portal/org.freedesktop.impl.portal.desktop.arkha.service "$stage/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.arkha.service"
 # The translations build.rs made from po/*.po.
 for mo in target/release/locale/*/LC_MESSAGES/arkha.mo; do
     [ -e "$mo" ] && install -Dm644 "$mo" "$stage/usr/share/locale/${mo#target/release/locale/}"
@@ -72,7 +75,7 @@ Maintainer: ${DEB_MAINTAINER:-dekart811 <mail@dekart811.net>}
 Installed-Size: $(du -sk --exclude=DEBIAN "$stage" | cut -f1)
 Depends: ${depends}
 Recommends: gvfs, bubblewrap
-Suggests: gvfs-backends, ffmpegthumbnailer | ffmpeg, mediainfo, engrampa | file-roller | xarchiver | ark
+Suggests: gvfs-backends, ffmpegthumbnailer | ffmpeg, mediainfo, xdg-desktop-portal, engrampa | file-roller | xarchiver | ark
 Section: utils
 Priority: optional
 Description: fast graphical file manager

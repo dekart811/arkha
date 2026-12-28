@@ -3,7 +3,7 @@
 ## Kopieren und verschieben
 
 - Mit **Kopieren** (<kbd>Strg</kbd>+<kbd>C</kbd>) oder **Ausschneiden** (<kbd>Strg</kbd>+<kbd>X</kbd>) nehmen Sie die ausgewählten Objekte in die Zwischenablage; gehen Sie dann in einen anderen Ordner und wählen Sie **Einfügen** (<kbd>Strg</kbd>+<kbd>V</kbd>). Ausschneiden und Einfügen verschiebt sie. **In Ordner einfügen** fügt in den ausgewählten Ordner ein statt in den, in dem Sie sind.
-- **Kopieren nach …** und **Verschieben nach …** fragen nach dem Ordner, in den kopiert oder verschoben werden soll.
+- **Kopieren nach …** und **Verschieben nach …** fragen nach dem Ordner, in den kopiert oder verschoben werden soll (siehe [Dateidialoge](file-dialogs.md)).
 - **Duplizieren** legt eine Kopie neben dem Original an; **Verknüpfung anlegen** (<kbd>Strg</kbd>+<kbd>M</kbd>) legt eine Verknüpfung darauf an.
 
 Arkhas Zwischenablage ist die, die auch Caja und Nautilus verwenden: Kopieren Sie in einem und fügen Sie im anderen ein.

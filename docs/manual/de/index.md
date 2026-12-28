@@ -15,9 +15,10 @@ Dieses Handbuch erklärt, was Arkha kann und wo Sie es finden. Drücken Sie in A
 7. [Umbenennen](renaming.md): ein Objekt oder viele auf einmal
 8. [Eigenschaften](properties.md): Details, Zugriffsrechte, Notizen, Embleme, Prüfsummen
 9. [Laufwerke und Netzwerkorte](drives-and-network.md)
-10. [Einstellungen](preferences.md)
-11. [Arkha anpassen](customizing.md): das Kontextmenü, eigene Befehle und Vorschauerzeuger, Tastenkürzel
-12. [Tastenkürzel](shortcuts.md)
-13. [Fragen und Probleme](troubleshooting.md): wenn etwas nicht funktioniert, und wo Arkha seine Einstellungen aufbewahrt
+10. [Dateidialoge](file-dialogs.md): Dateien und Ordner wählen, auch für andere Programme
+11. [Einstellungen](preferences.md)
+12. [Arkha anpassen](customizing.md): das Kontextmenü, eigene Befehle und Vorschauerzeuger, Tastenkürzel
+13. [Tastenkürzel](shortcuts.md)
+14. [Fragen und Probleme](troubleshooting.md): wenn etwas nicht funktioniert, und wo Arkha seine Einstellungen aufbewahrt
 
 > Neu bei Arkha? Lesen Sie zuerst [Das Fenster](window.md) und [Mit Dateien arbeiten](files.md); den Rest können Sie nachschlagen, wenn Sie ihn brauchen.

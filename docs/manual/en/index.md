@@ -15,9 +15,10 @@ This manual explains what Arkha can do and where to find it. Press <kbd>F1</kbd>
 7. [Renaming](renaming.md): one item, or many at once
 8. [Properties](properties.md): details, permissions, notes, emblems, checksums
 9. [Drives and network places](drives-and-network.md)
-10. [Preferences](preferences.md)
-11. [Making Arkha yours](customizing.md): the context menu, your own commands and thumbnailers, shortcuts
-12. [Keyboard shortcuts](shortcuts.md)
-13. [Questions and problems](troubleshooting.md): when something doesn't work, and where Arkha keeps its settings
+10. [File dialogs](file-dialogs.md): choosing files and folders, also for other programs
+11. [Preferences](preferences.md)
+12. [Making Arkha yours](customizing.md): the context menu, your own commands and thumbnailers, shortcuts
+13. [Keyboard shortcuts](shortcuts.md)
+14. [Questions and problems](troubleshooting.md): when something doesn't work, and where Arkha keeps its settings
 
 > New to Arkha? Read [The window](window.md) and [Working with files](files.md) first; the rest you can look up when you need it.

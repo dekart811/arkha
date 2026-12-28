@@ -68,7 +68,16 @@ sleep 1
 read -r X1 Y1 X2 Y2 <<< "$DRAG"
 WM=
 if [ "$backend" = wayland ]; then
-    weston --backend=x11 --shell=kiosk --width=1200 --height=800 --socket=wl-lockbar --idle-time=0 > "$OUT/weston.log" 2>&1 &
+    how="--backend=x11 --width=1200 --height=800" under=
+    if ! compgen -G '/usr/lib*/libweston-*/x11-backend.so' >/dev/null; then
+        # Weston 16 has none: it fills Muffin's screen (see gui-tests/lib.sh).
+        # (A runtime folder of their own: Muffin's socket is always wayland-0.)
+        XDG_RUNTIME_DIR=$(mktemp -d); export XDG_RUNTIME_DIR
+        MUFFIN_DEBUG_DUMMY_MODE_SPECS=1200x800 dbus-run-session -- muffin --wayland --nested --no-x11 >/dev/null 2>&1 &
+        sleep 2; under=wayland-0 how="--backend=wayland --fullscreen"
+    fi
+    # shellcheck disable=SC2086  # options, split
+    WAYLAND_DISPLAY=$under weston $how --shell=kiosk --socket=wl-lockbar --idle-time=0 > "$OUT/weston.log" 2>&1 &
     WM=$!
     sleep 2
     export WAYLAND_DISPLAY=wl-lockbar GDK_BACKEND=wayland
@@ -116,7 +125,7 @@ start() {
     "$BIN" /usr/share >> "$LOG" 2>&1 &
     P=$!
     sleep 3
-    [ "$backend" = wayland ] && xdotool search --classname weston windowfocus --sync
+    [ "$backend" = wayland ] && { xdotool search --classname weston windowfocus --sync || xdotool search --name '^muffin$' windowfocus --sync; }
     xdotool mousemove 600 450; sleep 0.3
 }
 

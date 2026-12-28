@@ -82,7 +82,10 @@ gt_session() {
 gt_display() {
   local w=${1:-1200} h=${2:-800} r num
   r=$(mktemp -u); mkfifo "$r"
-  Xvfb -displayfd 9 -screen 0 "${w}x${h}x24" -nolisten tcp 9>"$r" > "$OUT/xvfb.log" 2>&1 &
+  # (-crtcs: since 26.1 its monitor is 1280x1024 whatever the screen's size.)
+  local size=(-screen 0 "${w}x${h}x24")
+  Xvfb -help 2>&1 | grep -q '^-crtcs' && size+=(-crtcs "1@${w}x${h}")
+  Xvfb -displayfd 9 "${size[@]}" -nolisten tcp 9>"$r" > "$OUT/xvfb.log" 2>&1 &
   GT_PIDS="$!"
   read -r num < "$r"; rm -f "$r"
   export DISPLAY=:$num
@@ -91,8 +94,20 @@ gt_display() {
     /usr/lib/at-spi2-registryd >/dev/null 2>&1 & GT_PIDS="$GT_PIDS $!"; sleep 0.5
   fi
   if [ "$BACKEND" = wayland ]; then
+    local how=(--backend=x11 --width="$w" --height="$h") under=
+    if ! compgen -G '/usr/lib*/libweston-*/x11-backend.so' >/dev/null; then
+      # Weston 16 has no X11 backend any more: it fills Muffin's screen, in
+      # a session of its own (it would start portals and more in the test's).
+      GSETTINGS_BACKEND=memory MUFFIN_DEBUG_DUMMY_MODE_SPECS=${w}x$h dbus-run-session -- \
+        muffin --wayland --nested --no-x11 > "$OUT/muffin.log" 2>&1 &
+      GT_PIDS="$GT_PIDS $!"
+      under=wayland-0; how=(--backend=wayland --fullscreen)
+      for _ in $(seq 100); do [ -S "$XDG_RUNTIME_DIR/$under" ] && break; sleep 0.1; done; sleep 0.3
+    fi
+    # Off the session bus: Weston 16 says it's an accessible program and
+    # then never answers, which holds up each question to Arkha by 15 s.
     # shellcheck disable=SC2086  # GT_WESTON_ARGS: options, split
-    weston --backend=x11 --shell="${GT_WESTON_SHELL:-kiosk}" ${GT_WESTON_ARGS:-} --width="$w" --height="$h" --socket=wayland-gt --idle-time=0 > "$OUT/weston.log" 2>&1 &
+    DBUS_SESSION_BUS_ADDRESS=disabled: AT_SPI_BUS_ADDRESS=disabled: WAYLAND_DISPLAY=$under weston "${how[@]}" --shell="${GT_WESTON_SHELL:-kiosk}" ${GT_WESTON_ARGS:-} --socket=wayland-gt --idle-time=0 > "$OUT/weston.log" 2>&1 &
     GT_PIDS="$GT_PIDS $!"
     for _ in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/wayland-gt" ] && break; sleep 0.1; done; sleep 0.5
     export WAYLAND_DISPLAY=wayland-gt GDK_BACKEND=wayland
@@ -115,9 +130,15 @@ gt_arkha() {
     sleep 0.1
   done
   gt_quiet
-  # Weston's window gets the keys and pointer only once focused.
-  [ "$BACKEND" = wayland ] && xdotool search --classname weston windowfocus --sync 2>/dev/null
+  gt_focus
   [ -n "$GT_BENCH" ] || { xdotool mousemove 600 450; sleep 0.2; }
+}
+
+# gt_focus: Weston's window (or Muffin's around it) gets the keys and pointer
+# only once focused.
+gt_focus() {
+  [ "$BACKEND" = wayland ] || return 0
+  xdotool search --classname weston windowfocus --sync 2>/dev/null || xdotool search --name '^muffin$' windowfocus --sync 2>/dev/null
 }
 
 # gt_quiet: waits until Arkha's main thread has used no CPU for 0.4 s (at most 20 s).
@@ -216,8 +237,34 @@ gt_ok() {
   if "$@"; then echo "PASS $name" >> "$OUT/result"; else echo "FAIL $name" >> "$OUT/result"; fi
 }
 
+# gt_chooser: starts Arkha's file chooser process (it's ARKHA_PID then).
+gt_chooser() {
+  "$ARKHA" --file-chooser >> "$OUT/arkha.log" 2>&1 &
+  ARKHA_PID=$!
+  gdbus wait --session --timeout 10 org.freedesktop.impl.portal.desktop.arkha
+  gt_quiet
+}
+
+# gt_ask NAME METHOD TITLE [KEY=VALUE ...]: asks for a file chooser, as the
+# portal does (see chooser-call.py), and waits until it's there.
+gt_ask() {
+  python3 "$GT_DIR/chooser-call.py" "$OUT/$1.answer" "${@:2}" "handle=/test/$1" 2>> "$OUT/calls.log" &
+  sleep 1.5; gt_quiet; gt_focus
+}
+
+# gt_answer NAME: what it answered: "0 PATHS…" (without the home folder), 1
+# if cancelled; "open" if it's still open after 3 s.
+gt_answer() {
+  for _ in $(seq 30); do [ -s "$OUT/$1.answer" ] && break; sleep 0.1; done
+  if [ -s "$OUT/$1.answer" ]; then sed "s|file://$HOME/||g" "$OUT/$1.answer"; else echo open; fi
+}
+
 # gt_quit: quits Arkha (as File → Quit does), killed if it doesn't end.
 gt_quit() {
+  # (The file chooser's process has no Quit: it ends by itself, later.)
+  if [ -n "$ARKHA_PID" ] && tr '\0' ' ' < "/proc/$ARKHA_PID/cmdline" 2>/dev/null | grep -q -- '--file-chooser'; then
+    kill "$ARKHA_PID"; wait "$ARKHA_PID" 2>/dev/null; ARKHA_PID=
+  fi
   if [ -n "$ARKHA_PID" ] && kill -0 "$ARKHA_PID" 2>/dev/null; then
     timeout 10 gdbus call --session --dest $APP_ID --object-path $APP_PATH \
       --method org.gtk.Actions.Activate quit [] {} >/dev/null 2>&1

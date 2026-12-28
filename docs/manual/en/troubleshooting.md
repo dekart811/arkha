@@ -21,6 +21,7 @@ Thumbnails are kept in `~/.cache/thumbnails`, shared with Caja and other program
 | Files dragged out of an archive manager aren't extracted | It depends on the archive manager. Out of KDE's Ark it works on X11 and Wayland. Engrampa, Xarchiver and older File Roller versions use XDS, which only works between X11 programs: on Wayland, quit both and start them through XWayland, with `GDK_BACKEND=x11 engrampa` and `GDK_BACKEND=x11 arkha`, for example. File Roller 44 and later can't drag files out at all. |
 | Drives are mounted although automounting is off | Another automounter (udiskie, devmon, ldm, udisks-glue) is running; Arkha tells you once when it finds one. Stop it, or let it do the mounting. |
 | Programs open folders in another file manager | Make Arkha the default application for folders: see [The window](window.md#making-arkha-your-file-manager). |
+| A program doesn't use Arkha's file dialog | It has to ask the desktop for it, and `xdg-desktop-portal` has to be installed: see [File dialogs](file-dialogs.md#for-other-programs). Restart the program after ticking the setting. |
 | The language didn't change | It changes the next time Arkha starts. |
 
 ## Where Arkha keeps its settings
@@ -29,6 +30,7 @@ Thumbnails are kept in `~/.cache/thumbnails`, shared with Caja and other program
 |---|---|
 | `~/.config/arkha/arkha.conf` | The preferences |
 | `~/.config/arkha/folders.conf` | Each folder's view and sorting |
+| `~/.config/arkha/chooser.conf` | The file dialogs' size, view and columns |
 | `~/.config/arkha/actions.conf` | Your own context menu commands |
 | `~/.config/arkha/thumbnailers.conf` | Your own thumbnailers |
 
@@ -38,6 +40,7 @@ Some things Arkha shares with Caja and other programs, and keeps where they do:
 - Thumbnails: `~/.cache/thumbnails`
 - Notes, emblems, custom icons and folder backgrounds: GVfs's metadata, as Caja keeps them
 - Your own emblems: where Caja keeps them
+- Whose file dialogs other programs get: `~/.config/xdg-desktop-portal`
 
 The settings files are plain text and can be edited while Arkha isn't running. Some settings are only there, not in Preferences, such as the mouse's back and forward buttons (`mouse_back_button`, `mouse_forward_button` and `mouse_extra_buttons`, under `[General]`).
 

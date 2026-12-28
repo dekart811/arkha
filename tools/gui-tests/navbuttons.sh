@@ -12,10 +12,20 @@ gt_session "$@"
 
 mkdir -p "$HOME/nav/a/b"; touch "$HOME/nav/file1" "$HOME/nav/a/file2"
 gt_display
+# (Muffin, around Weston 16, passes these buttons on as 16 and 17: set so.)
+more=
+[ -f "$OUT/muffin.log" ] && more=mouse_back_button=16,mouse_forward_button=17
+shifted() {
+  case "$more,$1" in
+    ,*) echo "$1" ;;
+    *,mouse_back*) echo mouse_back_button=17,mouse_forward_button=16 ;;
+    *) echo "$1,$more" ;;
+  esac
+}
 n=0
 while read -r name view settings b1 b2 want1 want2; do
   n=$((n+1))
-  printf '[General]\ndefault_view=%s\n%s\n' "$view" "$(echo "$settings" | tr ',' '\n')" > "$XDG_CONFIG_HOME/arkha/arkha.conf"
+  printf '[General]\ndefault_view=%s\n%s\n' "$view" "$(shifted "$settings" | tr ',' '\n')" > "$XDG_CONFIG_HOME/arkha/arkha.conf"
   gt_arkha "$HOME/nav/a/b"
   gt_act up; gt_act up
   xdotool mousemove 900 650; sleep 0.2

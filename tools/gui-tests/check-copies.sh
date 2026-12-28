@@ -32,17 +32,20 @@ gt_key BackSpace; sleep 0.5; gt_quiet
 # the folder "to" is typed in.
 gt_click 900 650; gt_type b.t; gt_key Escape
 gdbus call --session --dest $APP_ID --object-path $APP_PATH/window/1 \
-  --method org.gtk.Actions.Activate copy-to [] {} >/dev/null & sleep 1.5
+  --method org.gtk.Actions.Activate copy-to [] {} >/dev/null & sleep 2.5
 gt_shot copy-to
-gt_ok "the Copy To dialog's box" gt_a11y press "Check the copies"
-gt_key ctrl+l; gt_type "$W/to/"; sleep 0.5; gt_key Return; checked 2; gt_quiet
+# (Arkha's file dialog, a process of its own.)
+chooser=$(pgrep -f -- "^$ARKHA --file-chooser" | while read -r p; do grep -qz "^HOME=$HOME$" "/proc/$p/environ" && echo "$p"; done)
+GT_A11Y_PID=$chooser gt_ok "the Copy To dialog's box" gt_a11y press-in "Copy To" "Check the copies"
+gt_key ctrl+l; gt_key ctrl+a; gt_type "$W/to/"; sleep 0.5; gt_key Return; sleep 0.8
+GT_A11Y_PID=$chooser gt_a11y press-in "Copy To" Copy; checked 2; gt_quiet
 gt_check "Copy To with the box ticked: copied and checked" "$(ls "$W/to") $(checks)" "b.txt 2"
 # A drop with Alt held asks what to do: "Copy and Check Here" (its key E).
 # The view: dest, plain, to, a.bin, b.txt in the first row.
 gt_shot before-drop
 xdotool keydown alt; xdotool mousemove 775 150 mousedown 1; sleep 0.3
 for i in $(seq 1 10); do xdotool mousemove $((775 - i * 165 / 10)) 150; sleep 0.05; done
-xdotool mouseup 1; xdotool keyup alt; sleep 0.8; gt_shot drop-menu
+xdotool mouseup 1; sleep 0.5; xdotool keyup alt; sleep 0.8; gt_shot drop-menu
 gt_key e; checked 3; gt_quiet
 gt_check "Copy and Check Here: copied and checked" "$(ls "$W/to" | tr '\n' ' ')$(checks)" "a.bin b.txt 3"
 gt_check "and the original left where it was" "$(ls "$W" | tr '\n' ' ')" "a.bin b.txt dest plain to "

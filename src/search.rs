@@ -561,12 +561,10 @@ impl QueryEditor {
         let (widget, expand): (gtk::Widget, bool) = match c {
             Criterion::Location { uri, subfolders } => {
                 let bx = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-                let chooser = gtk::FileChooserButton::new(&tr("Select folder to search in"), gtk::FileChooserAction::SelectFolder);
-                chooser.set_local_only(false);
-                let _ = chooser.set_current_folder_uri(uri);
+                let chooser = crate::placebutton::PlaceButton::new(&tr("Select folder to search in"), false, uri);
                 let changed = Rc::new(changed);
                 let c = changed.clone();
-                chooser.connect_current_folder_changed(move |_| c());
+                chooser.connect_picked(move |_| c());
                 bx.pack_start(&chooser, false, false, 0);
                 // Unticked, only what the folder itself holds. Searched
                 // again at once, without Reload (unlike the other rows,
@@ -684,13 +682,11 @@ fn read_row(row: &Row) -> Option<Criterion> {
     };
     Some(match row.kind.get() {
         0 => {
-            // The chosen folder (just after it's set, only the shown one),
-            // and whether its subfolders too.
+            // The chosen folder, and whether its subfolders too.
             let parts = w.downcast_ref::<gtk::Box>()?.children();
-            let chooser = parts.iter().find_map(|c| c.downcast_ref::<gtk::FileChooserButton>().cloned())?;
+            let chooser = parts.iter().find_map(|c| c.downcast_ref::<crate::placebutton::PlaceButton>().cloned())?;
             let sub = parts.iter().find_map(|c| c.downcast_ref::<gtk::CheckButton>().cloned())?;
-            let uri = chooser.uri().or_else(|| chooser.current_folder_uri())?.to_string();
-            Criterion::Location { uri, subfolders: sub.is_active() }
+            Criterion::Location { uri: chooser.uri(), subfolders: sub.is_active() }
         }
         1 => {
             let combo = w.downcast_ref::<gtk::ComboBox>()?;

@@ -3,9 +3,8 @@
 # open in:". New Tab (Ctrl+T) opens the current tab's folder (the
 # default), home, the folder of the last closed tab, or a folder of one's
 # own; a folder opened in a new tab (Ctrl+Enter) is that folder whatever
-# the setting. The folder picked from the folder button's own list (File
-# System) is the one stored (it once stayed the one before: only folders
-# from its dialog were); a network place that can't be reached stays the
+# the setting. The folder picked with the folder button, in Arkha's file
+# dialog, is the one stored; a network place that can't be reached stays the
 # one stored when Preferences opens (only a pick of one's own is stored,
 # not what the button shows). The window's title is the current tab's
 # folder.
@@ -61,17 +60,17 @@ gt_key Escape; sleep 0.5
 gt_quit
 gt_check "opening Preferences keeps a network place stored" "$(grep '^tab_folder=' "$CONF")" "tab_folder=smb://nowhere.invalid/share"
 
-# "This folder:", File System picked from the button's list.
+# "This folder:", File System picked with the button.
 gt_conf tab_opens folder; gt_conf tab_folder "file://$HOME/C"
 gt_arkha "$HOME/A"
 gt_prefs 1
 dy=0; [ "$BACKEND" = wayland ] && dy=14
 gt_click 930 $((318 + dy)); sleep 0.8
-gt_shot button-list
-# The list opens at the folder shown (C, after home, Desktop, File
-# System): one up is File System.
-gt_key Up; gt_key Return; sleep 0.8
-gt_check "File System from the button's list is stored" "$(grep '^tab_folder=' "$CONF")" "tab_folder=file:///"
+sleep 1.2; gt_shot button-dialog
+chooser=$(pgrep -f -- "^$ARKHA --file-chooser" | while read -r p; do grep -qz "^HOME=$HOME$" "/proc/$p/environ" && echo "$p"; done)
+gt_key ctrl+l; gt_key ctrl+a; gt_type "/"; gt_key Return; sleep 0.8
+GT_A11Y_PID=$chooser gt_a11y press-in '*' Choose; sleep 1
+gt_check "File System, picked with the button, is stored" "$(grep '^tab_folder=' "$CONF")" "tab_folder=file:///"
 gt_key Escape; sleep 0.5
 gt_key ctrl+t
 gt_check "and New Tab opens it" "$(gt_title 0.8)" "File System"

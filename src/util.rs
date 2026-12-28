@@ -454,13 +454,18 @@ pub fn unique_name(dir: &gio::File, name: &str, is_dir: bool) -> String {
     }
     let (stem, ext) = if is_dir { (name, "") } else { split_ext(name) };
     for i in 2.. {
-        // TRANSLATORS: the name for another item of the same name: "photo (2).jpg".
-        let cand = fit_name(stem, |stem| fill(&tr("{name} ({number}){extension}"), &[("name", &stem), ("number", &i), ("extension", &ext)]));
+        let cand = numbered_name(stem, i, ext);
         if !dir.child(&cand).query_exists(gio::Cancellable::NONE) {
             return cand;
         }
     }
     unreachable!()
+}
+
+/// The name for another item of the same name: "photo (2).jpg".
+pub fn numbered_name(stem: &str, number: u32, ext: &str) -> String {
+    // TRANSLATORS: the name for another item of the same name: "photo (2).jpg".
+    fit_name(stem, |stem| fill(&tr("{name} ({number}){extension}"), &[("name", &stem), ("number", &number), ("extension", &ext)]))
 }
 
 /// Name for a copy pasted into the same folder: "a (copy).txt", "a (copy 2).txt", ...

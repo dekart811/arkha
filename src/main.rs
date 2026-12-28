@@ -6,6 +6,7 @@ mod arkdnd;
 mod autorun;
 mod bulkrename;
 mod checksums;
+mod chooser;
 mod clipboard;
 mod columns;
 mod config;
@@ -24,6 +25,9 @@ mod metadata;
 mod backgrounds;
 mod ops;
 mod pane;
+mod placebutton;
+mod portal;
+mod portalconf;
 mod props;
 mod scroll;
 mod search;
@@ -45,6 +49,10 @@ fn main() -> glib::ExitCode {
     pane::quiet_header_drags();
     // Before any window: they load icons (see there).
     util::tell_metadata_store_in_background();
+    // The file chooser's process, started by D-Bus (see portal.rs).
+    if std::env::args_os().nth(1).is_some_and(|a| a == portal::OPTION) {
+        return portal::serve();
+    }
     let app = gtk::Application::new(
         // The same as the AppStream metainfo's (data/), its D-Bus name.
         Some("io.github.dekart811.Arkha"),

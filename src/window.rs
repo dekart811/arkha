@@ -19,6 +19,7 @@ use crate::ops::{self, Item, Job, Kind};
 use crate::pane::{Event, ModelGet, Pane, ViewMode};
 use crate::{clipboard, props, util};
 
+mod choose;
 mod menus;
 mod prefs;
 
@@ -383,6 +384,8 @@ pub struct AppWindow {
     /// The location entry's text is being set by us: no completion.
     completing: Cell<bool>,
     _bookmark_monitor: RefCell<Option<gio::FileMonitor>>,
+    /// The bar at the bottom of the file chooser, if this is one.
+    chooser: Option<Rc<crate::chooser::Chooser>>,
 }
 
 /// Where a new tab (New Tab) or the extra pane of split view opens, by
@@ -406,12 +409,28 @@ fn opens_at(opens: &str, here: &gio::File, folder: &str, last: &str) -> gio::Fil
 
 impl AppWindow {
     pub fn new(app: &gtk::Application, locations: &[gio::File]) -> Rc<AppWindow> {
-        Self::create(app, locations, true)
+        Self::create(app, locations, true, None)
     }
 
     /// `home_if_empty`: open the home folder when no locations are given;
     /// otherwise the window starts without tabs (to receive a dragged one).
-    fn create(app: &gtk::Application, locations: &[gio::File], home_if_empty: bool) -> Rc<AppWindow> {
+    /// `chooser`: the window is a file chooser (see choose.rs).
+    /// Keeps the window's size for the next one.
+    fn save_size(&self) {
+        let (width, height) = self.window.size();
+        let max = self.window.is_maximized();
+        let sidebar = self.paned.position();
+        config::update(|c| {
+            if !max {
+                c.width = width;
+                c.height = height;
+            }
+            c.maximized = max;
+            c.sidebar_width = sidebar;
+        });
+    }
+
+    fn create(app: &gtk::Application, locations: &[gio::File], home_if_empty: bool, chooser: Option<Rc<crate::chooser::Chooser>>) -> Rc<AppWindow> {
         let s = config::get();
         let window = gtk::ApplicationWindow::new(app);
         window.set_default_size(s.width, s.height);
@@ -429,10 +448,12 @@ impl AppWindow {
         toolbar.style_context().add_class("primary-toolbar");
         // Button texts, kept to show or hide them (Preferences → Display).
         let toolbar_labels: RefCell<Vec<gtk::Label>> = RefCell::new(vec![]);
+        // The chooser's one bar has them as small as its other buttons.
+        let icon_size = if chooser.is_some() { gtk::IconSize::Button } else { gtk::IconSize::LargeToolbar };
         let tbtn = |icon: &str, tip: &str, action: &str, label: Option<&str>| {
             let b = gtk::Button::new();
             let bx = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-            bx.pack_start(&gtk::Image::from_icon_name(Some(icon), gtk::IconSize::LargeToolbar), false, false, 0);
+            bx.pack_start(&gtk::Image::from_icon_name(Some(icon), icon_size), false, false, 0);
             if let Some(l) = label {
                 let l = gtk::Label::new(Some(l));
                 // Not shown by show_all(); its visibility follows the setting.
@@ -448,7 +469,7 @@ impl AppWindow {
             b.set_focus_on_click(false);
             b
         };
-        let back_btn = tbtn("go-previous", &tr("Go to the previous visited location (right-click for history)"), "win.back", Some(&tr("Back")));
+        let back_btn = tbtn(if chooser.is_some() { "go-previous-symbolic" } else { "go-previous" }, &tr("Go to the previous visited location (right-click for history)"), "win.back", Some(&tr("Back")));
         let fwd_btn = tbtn("go-next", &tr("Go to the next visited location"), "win.forward", Some(&tr("Forward")));
         let up_btn = tbtn("go-up", &tr("Open the parent folder"), "win.up", None);
         let reload_btn = tbtn("view-refresh", &tr("Reload the current location"), "win.reload", None);
@@ -456,7 +477,7 @@ impl AppWindow {
         let root_btn = tbtn("drive-harddisk", &tr("Browse the file system"), "win.go-root", None);
         // Caja's Search for Files button: shows and hides the search bar.
         let search_btn = gtk::ToggleButton::new();
-        search_btn.add(&gtk::Image::from_icon_name(Some("edit-find"), gtk::IconSize::LargeToolbar));
+        search_btn.add(&gtk::Image::from_icon_name(Some(if chooser.is_some() { "edit-find-symbolic" } else { "edit-find" }), icon_size));
         search_btn.set_relief(gtk::ReliefStyle::None);
         search_btn.set_tooltip_text(Some(&tr("Search documents and folders by name")));
         search_btn.set_focus_on_click(false);
@@ -654,7 +675,10 @@ impl AppWindow {
         swap_btn.set_visible(false);
         // Any group can be dragged onto another, or onto the path, to
         // rearrange the bar.
-        enable_bar_drop(path_area.upcast_ref(), "path", path_area.upcast_ref());
+        // (The chooser's bar stays as it is.)
+        if chooser.is_none() {
+            enable_bar_drop(path_area.upcast_ref(), "path", path_area.upcast_ref());
+        }
         for (id, group) in [("zoom", zoom_box.clone().upcast::<gtk::Widget>()), ("view", view_box.clone().upcast()), ("split", split_box.clone().upcast()), ("info", info_btn.clone().upcast()), ("ops", ops_btn.clone().upcast())] {
             let buttons = match group.downcast_ref::<gtk::Box>() {
                 Some(b) => b.children(),
@@ -697,11 +721,18 @@ impl AppWindow {
         // ---------------- status bar
         let statusbar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         statusbar.set_border_width(3);
-        let status = gtk::Label::new(None);
-        status.set_xalign(0.0);
-        status.set_ellipsize(pango::EllipsizeMode::End);
-        status.set_margin_start(6);
-        statusbar.pack_start(&status, true, true, 0);
+        let status = match &chooser {
+            // It's in the bar at the bottom.
+            Some(c) => c.status.clone(),
+            None => {
+                let status = gtk::Label::new(None);
+                status.set_xalign(0.0);
+                status.set_ellipsize(pango::EllipsizeMode::End);
+                status.set_margin_start(6);
+                statusbar.pack_start(&status, true, true, 0);
+                status
+            }
+        };
 
         let menubar_model = gio::Menu::new();
         let bookmarks_menu = gio::Menu::new();
@@ -753,18 +784,31 @@ impl AppWindow {
             completion_dir: RefCell::new(None),
             completing: Cell::new(false),
             _bookmark_monitor: RefCell::new(None),
+            chooser: chooser.clone(),
         });
 
-        this.build_menubar(&menubar_model);
-        let menubar = gtk::MenuBar::from_model(&menubar_model);
-        vbox.pack_start(&menubar, false, false, 0);
-        vbox.pack_start(&toolbar, false, false, 0);
+        if chooser.is_some() {
+            this.chooser_bar(&locbar);
+        } else {
+            this.build_menubar(&menubar_model);
+            let menubar = gtk::MenuBar::from_model(&menubar_model);
+            vbox.pack_start(&menubar, false, false, 0);
+            vbox.pack_start(&toolbar, false, false, 0);
+        }
         vbox.pack_start(&locbar, false, false, 0);
         vbox.pack_start(&gtk::Separator::new(gtk::Orientation::Horizontal), false, false, 0);
         vbox.pack_start(&paned, true, true, 0);
-        vbox.pack_start(&statusbar, false, false, 0);
-
-        this.apply_bar_order();
+        match &chooser {
+            Some(c) => {
+                vbox.pack_start(&gtk::Separator::new(gtk::Orientation::Horizontal), false, false, 0);
+                vbox.pack_start(&c.area, false, false, 0);
+                window.set_title(&c.request.window_title());
+            }
+            None => {
+                vbox.pack_start(&statusbar, false, false, 0);
+                this.apply_bar_order();
+            }
+        }
         {
             let w = Rc::downgrade(&this);
             let update = move || {
@@ -789,6 +833,7 @@ impl AppWindow {
         }
         this.update_ops_button();
         this.setup_actions();
+        this.setup_chooser();
         this.update_undo();
         this.setup_signals();
         this.refresh_bookmarks();
@@ -817,6 +862,7 @@ impl AppWindow {
         this.update_locbar_visibility();
         this.update_tabs_visibility();
         icons::preload_widget_icons(window.upcast_ref());
+        this.place_chooser();
         window.show();
         WINDOWS.with(|w| w.borrow_mut().push(this.clone()));
         if let Some(p) = this.current_pane() {
@@ -932,7 +978,10 @@ impl AppWindow {
         self.add("reopen-tab", |w| w.reopen_tab());
         self.set_enabled("reopen-tab", false); // until a tab is closed
         self.add("close-window", |w| w.window.close());
-        self.add("open", |w| w.open_selection(OpenMode::Normal));
+        self.add("open", |w| match w.current_pane() {
+            Some(p) if w.chooser.is_some() => w.activate_choice(&p),
+            _ => w.open_selection(OpenMode::Normal),
+        });
         self.add("open-new-tab", |w| w.open_selection(OpenMode::Tab));
         self.add("open-new-window", |w| w.open_selection(OpenMode::Window));
         self.add_str("custom-action", |w, target| w.run_custom_action(&target));
@@ -1056,6 +1105,10 @@ impl AppWindow {
         // toolbar's button does).
         self.add("filter", |w| w.show_search());
         self.add("escape", |w| {
+            if w.chooser.is_some() {
+                w.escape_chooser();
+                return;
+            }
             w.loc_toggle.set_active(false);
             let searching = w.current_pane().is_some_and(|p| p.is_searching());
             if w.search_open() && !searching {
@@ -1248,6 +1301,17 @@ impl AppWindow {
             for_all_panes(|p| p.set_folders_first(v));
         });
         self.add_radio("view-mode", &s.default_view, |w, v| {
+            if w.chooser.is_some() {
+                // One view for all folders, kept for the next time; icons or
+                // the list (the others have shortcuts too).
+                if !["icon", "list"].contains(&v.as_str()) {
+                    if let Some(p) = w.current_pane() {
+                        w.set_state("view-mode", p.mode().as_str().to_variant());
+                    }
+                    return;
+                }
+                config::update(|s| s.default_view = v.clone());
+            }
             // Only this tab (and, with per-folder views, this folder); the
             // default for new tabs is set in Preferences.
             if let Some(p) = w.current_pane() {
@@ -1423,7 +1487,7 @@ impl AppWindow {
                 }
                 if let Some(p) = s.current_pane().filter(|p| p.is_searching()) {
                     p.set_search_text(&e.text());
-                    s.window.set_title(&p.title());
+                    s.show_title(&p);
                 }
             });
         }
@@ -1514,6 +1578,7 @@ impl AppWindow {
                             p.grab_focus();
                         }
                     }
+                    Ok(_) if s.typed_file(&f, true) => {}
                     Ok(_) => {
                         // A file: open its folder and select it.
                         if let (Some(parent), Some(p)) = (f.parent(), s.current_pane()) {
@@ -1523,6 +1588,7 @@ impl AppWindow {
                             p.grab_focus();
                         }
                     }
+                    Err(_) if s.typed_file(&f, false) => {}
                     Err(err) => {
                         if !f.is_native() {
                             s.go(&f); // let gvfs try (e.g. sftp://)
@@ -1592,22 +1658,17 @@ impl AppWindow {
         // Save geometry, clean up.
         {
             let w = w.clone();
-            self.window.connect_delete_event(move |win, _| {
+            self.window.connect_delete_event(move |_, _| {
                 if let Some(s) = w.upgrade() {
-                    let (width, height) = win.size();
-                    let max = win.is_maximized();
-                    let sw = s.paned.position();
-                    config::update(|c| {
-                        if !max {
-                            c.width = width;
-                            c.height = height;
-                        }
-                        c.maximized = max;
-                        c.sidebar_width = sw;
-                    });
+                    s.save_size();
+                    s.hide_tooltip();
                 }
                 glib::Propagation::Proceed
             });
+        }
+        // However it closes, whoever asked gets an answer.
+        if let Some(c) = self.chooser.clone() {
+            self.window.connect_destroy(move |_| c.finish(None));
         }
         self.window.connect_destroy(move |win| {
             WINDOWS.with(|ws| {
@@ -1650,11 +1711,22 @@ impl AppWindow {
     /// middle-clicked, Open in New Tab): placed as Firefox places a link
     /// opened in a new tab, if new tabs go "in-order".
     pub fn open_tab(self: &Rc<Self>, file: &gio::File, switch: bool) -> Rc<Pane> {
+        // The chooser has no tabs: it goes there.
+        if let Some(p) = self.current_pane().filter(|_| self.chooser.is_some()) {
+            p.navigate(file);
+            return p;
+        }
         self.insert_tab(file, switch, true)
     }
 
     fn insert_tab(self: &Rc<Self>, file: &gio::File, switch: bool, from_current: bool) -> Rc<Pane> {
         let pane = Pane::new(file);
+        if let Some(c) = &self.chooser {
+            pane.choose(c.request.kind.several(), c.request.kind.folders());
+            if !c.request.kind.folders() {
+                pane.set_file_filter(c.filter());
+            }
+        }
         // Tabs can move between windows, so these handlers look up the window
         // that holds the tab now instead of remembering this one.
         let wpane = Rc::downgrade(&pane);
@@ -1830,7 +1902,7 @@ impl AppWindow {
             nb.connect_create_window(move |_, _, x, y| {
                 // The notebook only signals while its window exists.
                 let app = w.upgrade().and_then(|s| s.window.application()).expect("window of a running app");
-                let nw = AppWindow::create(&app, &[], false);
+                let nw = AppWindow::create(&app, &[], false, None);
                 nw.window.move_(x, y);
                 nw.notebook.clone()
             });
@@ -1848,7 +1920,7 @@ impl AppWindow {
                 let (Some(s), Some(page)) = (w.upgrade(), nb.nth_page(nb.current_page())) else { return glib::Propagation::Proceed };
                 let Some(app) = s.window.application() else { return glib::Propagation::Proceed };
                 let label = nb.tab_label(&page);
-                let nw = AppWindow::create(&app, &[], false);
+                let nw = AppWindow::create(&app, &[], false, None);
                 nb.detach_tab(&page);
                 // adopt_page then takes the pane over, as for a dragged tab.
                 nw.notebook.append_page(&page, label.as_ref());
@@ -2199,7 +2271,8 @@ impl AppWindow {
             }
             Event::Selection => {
                 if self.is_current(pane) {
-                    self.status.set_text(&pane.status_text());
+                    self.take_name(pane);
+                    self.status.set_text(&self.status_line(pane));
                     self.update_action_states();
                 }
             }
@@ -2213,6 +2286,9 @@ impl AppWindow {
                     }
                 }
             }
+            Event::Activate if self.chooser.is_some() => self.activate_choice(pane),
+            // A middle-click mustn't open anything there.
+            Event::OpenFile(_) if self.chooser.is_some() => {}
             Event::Activate => self.open_selection(OpenMode::Normal),
             Event::Context { event, on_item } => self.context_menu(pane, event, on_item),
             Event::OpenNewTab(f) => {
@@ -2280,7 +2356,7 @@ impl AppWindow {
     fn update_for_pane(self: &Rc<Self>, pane: &Rc<Pane>) {
         self.sync_search(pane);
         let f = pane.current();
-        self.window.set_title(&pane.title());
+        self.show_title(pane);
         self.update_crumbs(&f);
         if self.loc_stack.visible_child_name().as_deref() == Some("entry") && !self.location_entry.has_focus() {
             self.set_location_text(&location_text(&f));
@@ -2291,13 +2367,20 @@ impl AppWindow {
         let (by, desc) = pane.sort_state();
         self.set_state("sort-by", by.to_variant());
         self.set_state("sort-desc", desc.to_variant());
-        self.status.set_text(&pane.status_text());
+        self.status.set_text(&self.status_line(pane));
         if pane.is_loading() {
             self.spinner.start();
         } else {
             self.spinner.stop();
         }
         self.update_action_states_for(pane);
+    }
+
+    /// The window's title: the open folder's, or what the chooser is for.
+    fn show_title(&self, pane: &Pane) {
+        if self.chooser.is_none() {
+            self.window.set_title(&pane.title());
+        }
     }
 
     fn update_action_states(&self) {
@@ -2314,7 +2397,8 @@ impl AppWindow {
         let has = !sel.is_empty();
         let in_trash = p.is_trash();
         let searching = p.is_searching();
-        let writable = !in_trash;
+        // (Recent, the file chooser's, is a list and no folder either.)
+        let writable = !in_trash && !p.is_recent();
         self.set_enabled("back", p.can_back());
         self.set_enabled("forward", p.can_forward());
         self.set_enabled("up", p.current().parent().is_some());
@@ -2355,6 +2439,16 @@ impl AppWindow {
         let (cur, n) = (nb.page_num(&p.root).unwrap_or(0), nb.n_pages());
         self.set_enabled("tab-left", cur > 0);
         self.set_enabled("tab-right", cur + 1 < n);
+        if self.chooser.is_some() {
+            // One at a time: there's no bulk renaming.
+            self.set_enabled("rename", sel.len() == 1 && !in_trash);
+            self.set_enabled("copy-location", !p.is_recent());
+            self.set_enabled("open-in-arkha", !p.is_recent());
+            self.set_enabled("add-bookmark", !p.is_recent());
+            self.set_enabled("filter", !p.is_recent());
+            self.search_btn.set_sensitive(!p.is_recent());
+            self.update_chooser();
+        }
     }
 
     fn flash_status(self: &Rc<Self>, text: &str) {
@@ -2363,7 +2457,7 @@ impl AppWindow {
         glib::timeout_add_local_once(std::time::Duration::from_secs(3), move || {
             if let Some(s) = w.upgrade() {
                 if let Some(p) = s.current_pane() {
-                    s.status.set_text(&p.status_text());
+                    s.status.set_text(&s.status_line(&p));
                 }
             }
         });
@@ -2403,6 +2497,8 @@ impl AppWindow {
                 (Some("user-home"), tr("Home"))
             } else if c.uri() == "trash:///" {
                 (Some("user-trash"), tr("Trash"))
+            } else if crate::chooser::is_recent(c) {
+                (Some("document-open-recent"), tr("Recent"))
             } else if c.parent().is_none() {
                 // A mounted server's files have local paths too (GVfs's
                 // FUSE folder): only a native top is the file system.
@@ -3059,29 +3155,23 @@ impl AppWindow {
             return;
         }
         let title = if kind == Kind::Move { tr("Move To") } else { tr("Copy To") };
-        let d = gtk::FileChooserDialog::new(Some(&title), Some(&self.window), gtk::FileChooserAction::SelectFolder);
-        d.add_button(&tr("_Cancel"), gtk::ResponseType::Cancel);
-        d.add_button(&if kind == Kind::Move { tr("_Move") } else { tr("_Copy") }, gtk::ResponseType::Accept);
-        d.set_default_response(gtk::ResponseType::Accept);
-        let _ = d.set_current_folder_file(&p.current());
-        let check = gtk::CheckButton::with_mnemonic(&tr("C_heck the copies"));
-        check.set_tooltip_text(Some(&if kind == Kind::Move {
+        let moving = kind == Kind::Move;
+        let mut r = crate::chooser::Request::new(crate::chooser::Kind::Folder { several: false }, &title);
+        r.accept_label = if moving { tr("_Move") } else { tr("_Copy") };
+        r.start = p.current().path();
+        r.choices = vec![crate::chooser::Choice { id: "check".into(), label: tr("C_heck the copies"), options: vec![], selected: "false".into() }];
+        r.hint = if moving {
             tr("Each file moved to another drive is read back from there and compared with its original (CRC32), which is deleted only once they match. A move within one drive copies nothing, so there’s nothing to check.")
         } else {
             tr("Each copy is read back from where it went and compared with its original (CRC32). It takes about as long again as the copy.")
-        }));
-        d.set_extra_widget(&check);
-        d.set_modal(true);
+        };
         let w = Rc::downgrade(self);
-        d.connect_response(move |d, r| {
-            if r == gtk::ResponseType::Accept {
-                if let (Some(dest), Some(s)) = (d.file(), w.upgrade()) {
-                    s.run_transfer_checked(kind, uris.clone(), dest, check.is_active());
-                }
+        crate::portal::ask(self.window.upcast_ref(), r, move |answer| {
+            if let (Some(dest), Some(s)) = (answer.paths.first(), w.upgrade()) {
+                let check = answer.choices.iter().any(|(id, v)| id == "check" && v == "true");
+                s.run_transfer_checked(kind, uris, gio::File::for_path(dest), check);
             }
-            d.close();
         });
-        d.show();
     }
 
     fn trash_selection(self: &Rc<Self>) {
@@ -3202,6 +3292,10 @@ impl AppWindow {
     }
 
     pub fn handle_drop(self: &Rc<Self>, uris: Vec<String>, dest: gio::File, action: gdk::DragAction) {
+        if self.chooser.is_some() {
+            self.drop_choice(&uris);
+            return;
+        }
         // Ignore drops of items onto the folder they're already in.
         let all_here = uris.iter().all(|u| {
             gio::File::for_uri(u).parent().map(|p| p.equal(&dest)).unwrap_or(false)

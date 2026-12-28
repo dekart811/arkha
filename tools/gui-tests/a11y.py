@@ -18,6 +18,8 @@ same on X11 and Wayland, where window titles can't be read otherwise.
                         or "name|off"
     a11y.py labels      its first dialog's (or message box's) texts, a line each
     a11y.py window-labels  the main windows' texts (status bar, side pane, …)
+    a11y.py window-buttons  the first window's buttons: "name|on" or "name|off"
+    a11y.py where-cell TEXT  "x y", the middle of that cell in its list
     a11y.py press-in TITLE TEXT  presses that button (or check box) in its window TITLE
                         (* for any), as a screen reader would
     a11y.py labels-in TITLE  the texts in its window called TITLE, in order
@@ -26,7 +28,9 @@ same on X11 and Wayland, where window titles can't be read otherwise.
     a11y.py focus ROLE  gives the dialog's first ROLE (e.g. text) the focus
     a11y.py listen S    keeps listening to focus events for S seconds, as
                         screen readers do (GTK then does more for them)
+With GT_A11Y_PID set, of the Arkha with that process number.
 """
+import os
 import sys
 
 import gi
@@ -35,11 +39,15 @@ gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, GLib  # noqa: E402
 
 
+# Of two Arkhas running (its file chooser is one of its own), which.
+PID = os.environ.get("GT_A11Y_PID", "")
+
+
 def arkha():
     desk = Atspi.get_desktop(0)
     for i in range(desk.get_child_count()):
         app = desk.get_child_at_index(i)
-        if app and app.get_name() == "arkha":
+        if app and app.get_name() == "arkha" and PID in ("", str(app.get_process_id())):
             return app
     return None
 
@@ -168,6 +176,16 @@ def main():
             for x in find(w, "label", [], crowd=500):
                 if x.get_name():
                     print(x.get_name())
+    elif what == "window-buttons":
+        for x in find(windows(app)[0], "button", []) + find(windows(app)[0], "push button", []):
+            print(f"{x.get_name()}|{'on' if x.get_state_set().contains(Atspi.StateType.SENSITIVE) else 'off'}")
+    elif what == "where-cell":
+        for t in find(windows(app)[0], "table cell", []):
+            if t.get_name() == sys.argv[2]:
+                e = Atspi.Component.get_extents(t, Atspi.CoordType.SCREEN)
+                print(e.x + e.width // 2, e.y + e.height // 2)
+                return
+        sys.exit(1)
     elif what == "press-in":
         # Presses the button whose name or tooltip starts with sys.argv[3]
         # in the window called sys.argv[2] ("*": any), as a screen reader

@@ -8,7 +8,7 @@ To see another item's properties, drag it into the open Properties window: the w
 
 The name (which you can change here), type, size, location, and the dates it was modified, accessed and created. A folder's size is counted in the background, with how many items it holds. For a drive's top folder, Basic also shows how full the drive is.
 
-**Click the icon** to give the item an icon of your own, picked from a picture file; in that window, **Revert** goes back to the usual icon. Caja shows the same icon.
+**Click the icon** to give the item an icon of your own, picked from a picture file. Once it has one, a click offers **Revert** too, which goes back to the usual icon. Caja shows the same icon.
 
 ## Emblems
 

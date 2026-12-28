@@ -7,6 +7,7 @@
 //! added: emblems where Caja puts them (~/.icons/hicolor/48x48/emblems),
 //! so both show them.
 
+use crate::chooser::{Kind, Request};
 use crate::i18n::{fill, n_, tr};
 use gdk_pixbuf::Pixbuf;
 use gio::prelude::*;
@@ -367,13 +368,21 @@ fn add_new(win: &gtk::Window, which: &str) {
             d.close();
         }
         "Patterns" => {
-            let Some(picture) = choose_picture(win, &tr("Add a New Pattern")) else { return };
-            let dir = patterns_dir();
-            let name = picture.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "pattern.png".into());
-            let target = dir.join(util::unique_name(&gio::File::for_path(&dir), &name, false));
-            if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| std::fs::copy(&picture, &target)) {
-                util::error_dialog(Some(win), &tr("Could not add the pattern"), &e.to_string());
-            }
+            let mut r = Request::new(Kind::Open { several: false }, &tr("Add a New Pattern"));
+            r.accept_label = tr("_Add");
+            r.filters = vec![crate::placebutton::images()];
+            let parent = win.clone();
+            crate::portal::ask(win, r, move |answer| {
+                let Some(picture) = answer.paths.first() else { return };
+                let dir = patterns_dir();
+                let name = picture.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "pattern.png".into());
+                let target = dir.join(util::unique_name(&gio::File::for_path(&dir), &name, false));
+                if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| std::fs::copy(picture, &target)) {
+                    util::error_dialog(Some(&parent), &tr("Could not add the pattern"), &e.to_string());
+                }
+                fill_lists();
+            });
+            return;
         }
         _ => {
             let d = gtk::Dialog::with_buttons(Some(&tr("Add a New Emblem")), Some(win), gtk::DialogFlags::MODAL, &[(tr("_Cancel").as_str(), gtk::ResponseType::Cancel), (tr("_Add").as_str(), gtk::ResponseType::Accept)]);
@@ -383,11 +392,7 @@ fn add_new(win: &gtk::Window, which: &str) {
             grid.set_border_width(12);
             let name = gtk::Entry::new();
             name.set_activates_default(true);
-            let picture = gtk::FileChooserButton::new(&tr("Choose a Picture"), gtk::FileChooserAction::Open);
-            let filter = gtk::FileFilter::new();
-            filter.set_name(Some(&tr("Images")));
-            filter.add_pixbuf_formats();
-            picture.add_filter(filter);
+            let picture = crate::placebutton::PlaceButton::new(&tr("Choose a Picture"), true, "");
             for (r, (label, w)) in [(tr("_Keyword:"), name.upcast_ref::<gtk::Widget>()), (tr("_Picture:"), picture.upcast_ref())].into_iter().enumerate() {
                 let l = gtk::Label::with_mnemonic(&label);
                 l.set_mnemonic_widget(Some(w));
@@ -408,7 +413,7 @@ fn add_new(win: &gtk::Window, which: &str) {
                 }
                 let keyword = name.text().to_string();
                 let taken = icons::available_emblems().iter().any(|(i, _)| *i == format!("emblem-{}", keyword.trim().to_lowercase().replace(' ', "-")));
-                let problem = match picture.filename() {
+                let problem = match gio::File::for_uri(&picture.uri()).path() {
                     _ if !keyword_ok(&keyword) => Some(tr("The keyword can only have letters, numbers and spaces.")),
                     _ if taken => Some(tr("There is already an emblem with that keyword.")),
                     None => Some(tr("Choose a picture for the emblem.")),
@@ -423,17 +428,6 @@ fn add_new(win: &gtk::Window, which: &str) {
         }
     }
     fill_lists();
-}
-
-fn choose_picture(win: &gtk::Window, title: &str) -> Option<std::path::PathBuf> {
-    let c = gtk::FileChooserDialog::with_buttons(Some(title), Some(win), gtk::FileChooserAction::Open, &[(tr("_Cancel").as_str(), gtk::ResponseType::Cancel), (tr("_Add").as_str(), gtk::ResponseType::Accept)]);
-    let filter = gtk::FileFilter::new();
-    filter.set_name(Some(&tr("Images")));
-    filter.add_pixbuf_formats();
-    c.add_filter(filter);
-    let picked = (c.run() == gtk::ResponseType::Accept).then(|| c.filename()).flatten();
-    c.close();
-    picked
 }
 
 #[cfg(test)]

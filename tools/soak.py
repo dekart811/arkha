@@ -34,6 +34,7 @@ status is 1 if the run found a problem.
 """
 
 import argparse
+import glob
 import os
 import random
 import re
@@ -49,6 +50,7 @@ import struct
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = "io.github.dekart811.Arkha"
+CHOOSER = "org.freedesktop.impl.portal.desktop.arkha"
 APP_PATH = "/io/github/dekart811/Arkha"
 
 # Buttons that answer a dialog (rather than, in a file chooser, go
@@ -403,17 +405,34 @@ class Run:
         # backend), as its headless backend has no seat (no keyboard or
         # pointer), and GTK's Wayland clipboard crashes without one.
         r, w = os.pipe()
-        p = subprocess.Popen(["Xvfb", "-displayfd", str(w), "-screen", "0", "1280x800x24", "-nolisten", "tcp"],
+        p = subprocess.Popen(["Xvfb", "-displayfd", str(w), "-screen", "0", "1280x800x24", "-nolisten", "tcp",
+                              # (Since 26.1 its monitor is 1280x1024 otherwise.)
+                              *(["-crtcs", "1@1280x800"] if "\n-crtcs" in subprocess.run(["Xvfb", "-help"], capture_output=True, text=True).stderr else [])],
                              pass_fds=[w], stdout=open(os.path.join(self.dir, "xvfb.log"), "w"), stderr=subprocess.STDOUT)
         os.close(w)
-        num = os.read(r, 32).decode().strip()
-        os.close(r)
+        # (The whole line: closed before its end, Xvfb gives up.)
+        with os.fdopen(r) as f:
+            num = f.readline().strip()
         self.procs.append(p)
         env["DISPLAY"] = f":{num}"
         if self.args.backend == "x11":
             env["GDK_BACKEND"] = "x11"
         else:
-            p = subprocess.Popen(["weston", "--backend=x11", "--socket=wayland-soak", "--idle-time=0", "--width=1280", "--height=800"],
+            how, wenv = ["--backend=x11", "--width=1280", "--height=800"], dict(env)
+            if not glob.glob("/usr/lib*/libweston-*/x11-backend.so"):
+                # Weston 16 has none: it fills the screen of Muffin's (see
+                # tools/gui-tests/lib.sh), off the session bus.
+                self.procs.append(subprocess.Popen(["dbus-run-session", "--", "muffin", "--wayland", "--nested", "--no-x11"],
+                                                   env=dict(env, MUFFIN_DEBUG_DUMMY_MODE_SPECS="1280x800"),
+                                                   stdout=open(os.path.join(self.dir, "muffin.log"), "w"), stderr=subprocess.STDOUT))
+                for _ in range(200):
+                    if os.path.exists(os.path.join(env["XDG_RUNTIME_DIR"], "wayland-0")):
+                        break
+                    time.sleep(0.05)
+                time.sleep(0.3)
+                how = ["--backend=wayland", "--fullscreen"]
+                wenv.update(WAYLAND_DISPLAY="wayland-0", DBUS_SESSION_BUS_ADDRESS="disabled:", AT_SPI_BUS_ADDRESS="disabled:")
+            p = subprocess.Popen(["weston", *how, "--socket=wayland-soak", "--idle-time=0"], env=wenv,
                                  stdout=open(os.path.join(self.dir, "weston.log"), "w"), stderr=subprocess.STDOUT)
             sock = os.path.join(env["XDG_RUNTIME_DIR"], "wayland-soak")
             for _ in range(100):
@@ -434,7 +453,7 @@ class Run:
 
     def start_arkha(self):
         binary = self.args.binary
-        cmd = [binary, self.files]
+        cmd = [binary, "--file-chooser"] if self.args.chooser else [binary, self.files]
         if self.args.heaptrack:
             cmd = ["heaptrack", "--record-only", "-o", os.path.join(self.dir, "heaptrack")] + cmd
         else:
@@ -460,7 +479,7 @@ class Run:
             env["NO_AT_BRIDGE"] = "1"
         self.arkha = subprocess.Popen(cmd, stdout=self.log, stderr=subprocess.STDOUT, env=env)
         for _ in range(200):
-            if self.windows():
+            if self.windows() or self.args.chooser and self.app_pid() != self.arkha.pid:
                 break
             time.sleep(0.05)
         self.pid = self.app_pid()
@@ -469,7 +488,7 @@ class Run:
     def app_pid(self):
         try:
             r = self.bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetConnectionUnixProcessID",
-                                   self.GLib.Variant("(s)", (APP,)), None, self.Gio.DBusCallFlags.NONE, 2000, None)
+                                   self.GLib.Variant("(s)", (CHOOSER if self.args.chooser else APP,)), None, self.Gio.DBusCallFlags.NONE, 2000, None)
             return r.unpack()[0]
         except Exception:
             return self.arkha.pid
@@ -764,13 +783,16 @@ class Run:
                 for w in ids:
                     kind = subprocess.run(["xprop", "-id", w, "_NET_WM_WINDOW_TYPE", "WM_TRANSIENT_FOR"], env=env, capture_output=True,
                                           text=True, timeout=10).stdout
-                    if "DIALOG" in kind or "window id #" in kind or "MENU" in kind or "TOOLTIP" in kind:
+                    # (The file chooser's windows are dialogs, but nobody's.)
+                    if "DIALOG" in kind and not self.args.chooser or "window id #" in kind or "MENU" in kind or "TOOLTIP" in kind:
                         continue
                     mains.append(w)
                 top = 0
             else:
                 mains = subprocess.run(["xdotool", "search", "--classname", "weston"], env=env, capture_output=True, text=True,
                                        timeout=10).stdout.split()
+                mains = mains or subprocess.run(["xdotool", "search", "--name", "^muffin$"], env=env, capture_output=True, text=True,
+                                                timeout=10).stdout.split()
                 top = 40
             if not mains:
                 return None
@@ -1015,6 +1037,126 @@ class Run:
                     found[key] = found.get(key, 0) + 1
         return found
 
+    # -- the file chooser (--chooser)
+
+    def ask_chooser(self):
+        """Opens a file chooser as the portal does, with options at random."""
+        V, rnd = self.GLib.Variant, self.rnd
+        o = {"modal": V("b", rnd.random() < 0.5)}
+        method = rnd.choice(["OpenFile", "OpenFile", "SaveFile", "SaveFiles"])
+        dirs = [dp for dp, _, _ in os.walk(self.files)][:300] + ["/no/such/folder", self.home, "/usr/share/applications", self.files + "/many"]
+        start = rnd.choice(dirs)
+        if rnd.random() < 0.8:
+            o["current_folder"] = V("ay", start.encode("utf-8", "surrogateescape") + b"\0")
+        if method == "OpenFile":
+            o["multiple"], o["directory"] = V("b", rnd.random() < 0.5), V("b", rnd.random() < 0.3)
+        if method == "SaveFile":
+            o["current_name"] = V("s", rnd.choice(["", "new.txt", "a/b", "ü \"x\".tar.gz", "x" * 300]))
+            files = [f for f in os.listdir(start) if os.path.isfile(os.path.join(start, f))] if os.path.isdir(start) else []
+            if files and rnd.random() < 0.5:
+                o["current_file"] = V("ay", os.path.join(start, rnd.choice(files)).encode("utf-8", "surrogateescape") + b"\0")
+        if method == "SaveFiles":
+            o["files"] = V("aay", [b"a.txt\0", b"a.txt\0", b"\0", b"b\0"])
+        elif rnd.random() < 0.6:
+            o["filters"] = V("a(sa(us))", [("Text", [(0, "*.txt"), (1, "text/*")]), ("Pictures", [(1, "image/*")]), ("Broken", [(0, "[")]), ("All", [(0, "*")])])
+        if rnd.random() < 0.4:
+            o["choices"] = V("a(ssa(ss)s)", [("e", "Encoding", [("u", "UTF-8"), ("l", "Latin")], "l"), ("b", "Back_up", [], "true")])
+        self.asked += 1
+        handle = f"/soak/{self.asked}"
+
+        def answered(bus, result):
+            self.open.discard(handle)
+            try:
+                response, results = bus.call_finish(result).unpack()
+            except self.GLib.Error as e:
+                if self.alive():
+                    self.problem(f"the chooser didn't answer: {e.message}")
+                return
+            self.answers[response] = self.answers.get(response, 0) + 1
+            if response == 0 and not results.get("uris"):
+                self.problem(f"an answer without files: {method} {o}")
+        self.open.add(handle)
+        self.bus.call(CHOOSER, "/org/freedesktop/portal/desktop", "org.freedesktop.impl.portal.FileChooser", method,
+                      V("(osssa{sv})", (handle, "", "", rnd.choice(["", "Pick something"]), o)), None, self.Gio.DBusCallFlags.NONE, 2**31 - 1, None, answered)
+
+    def press_chooser(self):
+        """Presses one of the choosers' buttons at random. Not those that
+        open a menu (GTK warns: no event to open it for; clicks do), and
+        none while a menu is open, as no one could."""
+        desk = self.Atspi.get_desktop(0)
+        found = []
+        for i in range(desk.get_child_count()):
+            app = desk.get_child_at_index(i)
+            stack = [app] if app and app.get_name() == "arkha" else []
+            while stack and len(found) < 200:
+                x = stack.pop()
+                if x.get_role_name() in ("menu", "popup menu", "window") and x.get_state_set().contains(self.Atspi.StateType.SHOWING):
+                    return
+                if x.get_role_name() in ("table", "tree table", "layered pane"):
+                    continue
+                if x.get_role_name() in ("button", "push button", "toggle button", "check box") and x.get_state_set().contains(self.Atspi.StateType.SHOWING) \
+                        and x.get_name() != ("Menü" if self.args.language == "de" else "Menu"):
+                    found.append(x)
+                stack += [c for c in (x.get_child_at_index(k) for k in range(min(x.get_child_count(), 60))) if c]
+        if found:
+            x = self.rnd.choice(found)
+            if self.args.log_actions:
+                with open(os.path.join(self.dir, "actions.txt"), "a") as f:
+                    f.write(f"{time.monotonic() - self.started:9.2f} button {x.get_role_name()} '{x.get_name()}'\n")
+            x.get_action_iface().do_action(0)
+
+    def choosers(self, end):
+        self.asked, self.open, self.answers = 0, set(), {}
+        inputs = [a for a in ACTIONS if a[3] == "input"]
+        context = self.GLib.MainContext.default()
+        last = 0
+        while time.monotonic() < end:
+            while context.iteration(False):
+                pass
+            if not self.alive():
+                self.problem(f"the chooser's process ended (status {self.arkha.returncode}) after {self.done} actions")
+                break
+            if not self.open or len(self.open) < 3 and self.rnd.random() < 0.05:
+                self.ask_chooser()
+                time.sleep(0.5)
+                continue
+            r = self.rnd.random()
+            if r < 0.03:
+                # The program takes it back.
+                name = "taken back"
+                if self.args.log_actions:
+                    with open(os.path.join(self.dir, "actions.txt"), "a") as f:
+                        f.write(f"{time.monotonic() - self.started:9.2f} taken back\n")
+                self.bus.call(CHOOSER, self.rnd.choice(sorted(self.open)), "org.freedesktop.impl.portal.Request", "Close", None, None,
+                              self.Gio.DBusCallFlags.NONE, -1, None, None)
+            elif r < 0.2:
+                name = "button"
+                try:
+                    self.press_chooser()
+                except self.GLib.Error:
+                    pass  # gone meanwhile
+            else:
+                name = self.rnd.choices(inputs, [a[2] for a in inputs])[0][0]
+                self.do_input(name)
+            self.counts[name] = self.counts.get(name, 0) + 1
+            self.done += 1
+            if self.done % 3 == 0:
+                self.answer_dialogs()
+            time.sleep(self.rnd.uniform(0, self.args.pause))
+            if time.monotonic() - last > 10:
+                last = time.monotonic()
+                self.sample_rss()
+                try:
+                    self.bus.call_sync(CHOOSER, "/org/freedesktop/portal/desktop", "org.freedesktop.DBus.Peer", "Ping", None, None,
+                                       self.Gio.DBusCallFlags.NONE, 5000, None)
+                    self.bus.call_sync(CHOOSER, "/org/freedesktop/portal/desktop", "org.freedesktop.DBus.Properties", "GetAll",
+                                       self.GLib.Variant("(s)", ("org.freedesktop.impl.portal.FileChooser",)), None, self.Gio.DBusCallFlags.NONE, 30000, None)
+                except self.GLib.Error as e:
+                    if self.alive():
+                        self.problem(f"no answer within 30 s (hung?): {e.message}")
+                        self.backtrace("hang")
+        self.note(f"choosers opened: {self.asked}; chosen {self.answers.get(0, 0)}, cancelled {self.answers.get(1, 0)}")
+
     # -- the run
 
     def go(self):
@@ -1026,6 +1168,9 @@ class Run:
             return
         churn = threading.Thread(target=self.churn, daemon=True)
         churn.start()
+        if self.args.chooser:
+            self.choosers(time.monotonic() + self.args.minutes * 60)
+            return
         actions = [a for a in ACTIONS if a[3] != "x11" or self.args.backend == "x11"]
         weights = [a[2] for a in actions]
         end = time.monotonic() + self.args.minutes * 60
@@ -1243,6 +1388,7 @@ def main():
     ap.add_argument("--heaptrack", action="store_true", help="run under heaptrack, to find memory that's never freed")
     ap.add_argument("--log-actions", action="store_true", help="write every action and dialog answer to actions.txt")
     ap.add_argument("--no-a11y", action="store_true", help="run Arkha without its accessibility bridge (no dialogs get answered)")
+    ap.add_argument("--chooser", action="store_true", help="drive the file chooser other programs get (arkha --file-chooser) instead of Arkha")
     ap.add_argument("--round", help='with --cycle: the round\'s actions, e.g. "new-tab,go-uri:tree,close-tab"')
     ap.add_argument("--cycle", action="store_true", help="repeat one round of actions instead of random ones, to see whether memory keeps growing")
     ap.add_argument("--fatal-criticals", action="store_true", help="stop Arkha at the first GLib/GTK critical warning, for its backtrace")

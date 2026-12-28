@@ -33,6 +33,7 @@ A fast graphical file manager for Linux, modelled on Caja (MATE). It uses your d
 - **Info panel:** a folder's cover picture, an image or a file's preview beside the files.
 - **Rename many files at once:** change case, insert, remove, search and replace (also with regular expressions), number them.
 - **Safe file operations:** undo and redo, and copies checked against their originals when it matters.
+- **File dialogs for other programs:** Firefox and others can use Arkha to open and save files, if you turn that on.
 - **Checksums** (MD5, SHA-1, SHA-256, CRC32 and more) in a file's properties.
 - **Your own context menu entries and thumbnailers,** and every keyboard shortcut changeable.
 - **In English and German,** following your system's language or the one you choose.

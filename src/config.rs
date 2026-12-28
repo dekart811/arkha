@@ -487,9 +487,50 @@ pub fn with<R>(f: impl FnOnce(&Settings) -> R) -> R {
 }
 
 pub fn update(f: impl FnOnce(&mut Settings)) {
+    // The file chooser's process never writes Arkha's own settings: what's
+    // changed there is for its windows, some of it kept in a file apart.
+    if crate::chooser::active() {
+        let before = get();
+        SETTINGS.with(|s| f(&mut s.borrow_mut()));
+        with(|now| crate::chooser::keep_changes(&before, now));
+        return;
+    }
     SETTINGS.with(|s| f(&mut s.borrow_mut()));
     save();
 }
+
+/// Reads the settings again, changed by `f`, without saving them (the file
+/// chooser, before each of its windows).
+pub fn read_again(f: impl FnOnce(&mut Settings)) {
+    let mut fresh = load();
+    f(&mut fresh);
+    SETTINGS.with(|s| *s.borrow_mut() = fresh);
+}
+
+/// The settings the file chooser keeps for itself, in chooser.conf: read
+/// into `s`, and those changed written into the file (whether any was).
+macro_rules! chooser_settings {
+    ($($name:ident),*) => {
+        pub fn read_chooser(kf: &glib::KeyFile, s: &mut Settings) {
+            $( if let Some(v) = Stored::read(kf, stringify!($name)) {
+                s.$name = v;
+            } )*
+            *s = checked(std::mem::take(s));
+            s.width = s.width.clamp(400, 10_000);
+            s.height = s.height.clamp(300, 10_000);
+        }
+
+        pub fn write_chooser(kf: &glib::KeyFile, before: &Settings, now: &Settings) -> bool {
+            let mut changed = false;
+            $( if before.$name != now.$name {
+                Stored::write(&now.$name, kf, stringify!($name));
+                changed = true;
+            } )*
+            changed
+        }
+    };
+}
+chooser_settings!(show_hidden, default_view, icon_size, list_size, sort_by, sort_desc, folders_first, width, height, sidebar_width, sidebar_collapsed, list_columns);
 
 /// Changes the settings for the tests on this thread only, without saving
 /// them (a file all the tests share).

@@ -3,6 +3,8 @@
 //! thumbnailers and actions).
 
 use super::*;
+use crate::chooser::{Kind as Choose, Request};
+use crate::placebutton::PlaceButton;
 
 impl AppWindow {
     pub(super) fn preferences(self: &Rc<Self>) {
@@ -430,6 +432,27 @@ impl AppWindow {
             });
         }
         f.indent(&b, fm1.upcast_ref());
+        let chooser = f.check(&tr("_File dialogs of other programs are Arkha's"));
+        chooser.set_tooltip_text(Some(&tr("For the programs that ask the desktop for their Open and Save dialogs (through xdg-desktop-portal), such as Firefox. Programs that bring their own keep it. Restarts the desktop's portal: file dialogs open in other programs are closed, and screen sharing ends.")));
+        let installed = crate::portalconf::installed();
+        chooser.set_active(installed && crate::portalconf::is_on());
+        chooser.set_sensitive(installed);
+        {
+            let d = f.dialog.clone();
+            chooser.connect_toggled(move |c| {
+                if c.is_active() == crate::portalconf::is_on() {
+                    return;
+                }
+                if let Err(e) = crate::portalconf::set(c.is_active()) {
+                    util::error_dialog(Some(d.upcast_ref()), &tr("Could not change it"), &e.to_string());
+                    c.set_active(crate::portalconf::is_on());
+                }
+            });
+        }
+        f.indent(&b, chooser.upcast_ref());
+        if !installed {
+            f.indent(&b, hint_label(&tr("For this, Arkha has to be installed.")).upcast_ref());
+        }
         f.head(&b, &tr("Scrolling"));
         let auto = setting_check(
             &tr("_Middle-click on empty space (or an item in the list view) to autoscroll"),
@@ -1030,26 +1053,15 @@ fn opens_choice(
     if !combo.set_active_id(Some(opens)) {
         combo.set_active_id(Some("same"));
     }
-    let chooser = gtk::FileChooserButton::new(title, gtk::FileChooserAction::SelectFolder);
-    chooser.set_local_only(false);
     let start = if folder.is_empty() { util::home_file().uri().to_string() } else { folder.to_string() };
-    let _ = chooser.set_current_folder_uri(&start);
+    let chooser = PlaceButton::new(title, false, &start);
     // "This folder:" with none stored yet (a settings file edited by hand):
     // the one the button shows, home, as it's what it says.
     if opens == "folder" && folder.is_empty() {
         config::update(|s| set_folder(s, start.clone()));
     }
     chooser.set_sensitive(opens == "folder");
-    // Stored when one is picked: file-set comes for a folder from the
-    // button's list (Home, File System, …) and from its dialog, and only
-    // then (current-folder-changed comes for neither; selection-changed
-    // also while it's set up, when a network place not mounted, or a
-    // folder gone, shows as another one, which isn't the one chosen).
-    chooser.connect_file_set(move |c| {
-        if let Some(uri) = c.uri().or_else(|| c.current_folder_uri()) {
-            config::update(|s| set_folder(s, uri.to_string()));
-        }
-    });
+    chooser.connect_picked(move |uri| config::update(|s| set_folder(s, uri.to_string())));
     {
         let chooser = chooser.clone();
         let picked = !folder.is_empty();
@@ -1058,10 +1070,10 @@ fn opens_choice(
             let id = id.to_string();
             chooser.set_sensitive(id == "folder");
             // The folder shown in the button, if none was picked yet.
-            let shown = chooser.uri().or_else(|| chooser.current_folder_uri()).map(|u| u.to_string());
+            let shown = chooser.uri();
             config::update(|s| {
                 if id == "folder" && !picked {
-                    set_folder(s, shown.clone().unwrap_or_default());
+                    set_folder(s, shown.clone());
                 }
                 set_opens(s, id.clone());
             });
@@ -1606,22 +1618,19 @@ pub(super) fn bookmark_editor(parent: &gtk::Window) -> gtk::Box {
     {
         let parent = parent.clone();
         add.connect_clicked(move |_| {
-            let fc = gtk::FileChooserDialog::with_buttons(
-                Some(&tr("Add Bookmark")),
-                Some(&parent),
-                gtk::FileChooserAction::SelectFolder,
-                &[(tr("_Cancel").as_str(), gtk::ResponseType::Cancel), (tr("_Add").as_str(), gtk::ResponseType::Accept)],
-            );
-            if fc.run() == gtk::ResponseType::Accept {
-                if let Some(f) = fc.file() {
+            let mut r = Request::new(Choose::Folder { several: true }, &tr("Add Bookmark"));
+            r.accept_label = tr("_Add");
+            let store = store.clone();
+            crate::portal::ask(&parent, r, move |answer| {
+                for p in &answer.paths {
+                    let f = gio::File::for_path(p);
                     let uri = f.uri().to_string();
                     if let Ok(true) = util::add_bookmark(&uri) {
                         let label = f.basename().map(|b| b.to_string_lossy().to_string()).unwrap_or_else(|| uri.clone());
                         store.insert_with_values(None, &[(0, &label), (1, &uri)]);
                     }
                 }
-            }
-            fc.close();
+            });
         });
     }
     let bx = gtk::Box::new(gtk::Orientation::Vertical, 6);

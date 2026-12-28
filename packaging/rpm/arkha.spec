@@ -29,6 +29,7 @@ Suggests:       gvfs-mtp
 Suggests:       gvfs-gphoto2
 Suggests:       ffmpegthumbnailer
 Suggests:       mediainfo
+Suggests:       xdg-desktop-portal
 Suggests:       file-roller
 
 %description
@@ -46,6 +47,9 @@ install -Dm755 target/release/arkha %{buildroot}%{_bindir}/arkha
 install -Dm644 arkha.desktop %{buildroot}%{_datadir}/applications/arkha.desktop
 install -Dm644 data/arkha.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/arkha.svg
 install -Dm644 data/io.github.dekart811.Arkha.metainfo.xml %{buildroot}%{_metainfodir}/io.github.dekart811.Arkha.metainfo.xml
+# Its file dialogs for other programs, through the desktop's portal.
+install -Dm644 packaging/portal/arkha.portal %{buildroot}%{_datadir}/xdg-desktop-portal/portals/arkha.portal
+install -Dm644 packaging/portal/org.freedesktop.impl.portal.desktop.arkha.service %{buildroot}%{_datadir}/dbus-1/services/org.freedesktop.impl.portal.desktop.arkha.service
 # The translations build.rs made from po/*.po.
 for mo in target/release/locale/*/LC_MESSAGES/arkha.mo; do
     [ -e "$mo" ] && install -Dm644 "$mo" "%{buildroot}%{_datadir}/locale/${mo#target/release/locale/}"
@@ -66,3 +70,5 @@ done
 %{_datadir}/icons/hicolor/scalable/apps/arkha.svg
 %{_metainfodir}/io.github.dekart811.Arkha.metainfo.xml
 %{_datadir}/arkha/
+%{_datadir}/xdg-desktop-portal/portals/arkha.portal
+%{_datadir}/dbus-1/services/org.freedesktop.impl.portal.desktop.arkha.service

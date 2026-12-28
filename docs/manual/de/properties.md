@@ -8,7 +8,7 @@ Um die Eigenschaften eines anderen Objekts zu sehen, ziehen Sie es in das offene
 
 Der Name (den Sie hier ändern können), der Typ, die Größe, der Ort und die Daten, an denen es geändert, zuletzt geöffnet und erstellt wurde. Die Größe eines Ordners wird im Hintergrund gezählt, zusammen mit der Zahl der Objekte darin. Für den obersten Ordner eines Laufwerks zeigt Allgemein auch, wie voll das Laufwerk ist.
 
-**Klicken Sie auf das Symbol**, um dem Objekt ein eigenes Symbol aus einer Bilddatei zu geben; in diesem Fenster kehrt **Zurücksetzen** zum üblichen Symbol zurück. Caja zeigt dasselbe Symbol.
+**Klicken Sie auf das Symbol**, um dem Objekt ein eigenes Symbol aus einer Bilddatei zu geben. Hat es eines, bietet ein Klick auch **Zurücksetzen** an, das zum üblichen Symbol zurückkehrt. Caja zeigt dasselbe Symbol.
 
 ## Embleme
 

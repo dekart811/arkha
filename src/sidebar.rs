@@ -742,6 +742,9 @@ impl Sidebar {
         let openable = !matches!(item.target, Target::Drive(_));
         if openable {
             add(n_("_Open"), act(OpenIn::Current));
+        }
+        // The file chooser has neither tabs nor other windows.
+        if openable && !crate::chooser::active() {
             add(n_("Open in New _Tab"), act(OpenIn::Tab));
             add(n_("Open in New _Window"), act(OpenIn::Window));
         }
@@ -814,7 +817,7 @@ impl Sidebar {
                 }
             }));
         }
-        if let Target::Location(f) = &item.target {
+        if let Some(f) = item.location().filter(|f| !crate::chooser::is_recent(f)) {
             sep();
             let (w, f) = (w.clone(), f.clone());
             add(n_("_Properties"), Box::new(move || {
@@ -1088,6 +1091,13 @@ impl Item {
         format!("{}\n{:?}\n{}\n{icon}\n{:?}\n{target}\n{removal}\n{:?}\n{}", self.section, self.key, self.label, self.tooltip, self.bookmark, self.trash)
     }
 
+    fn location(&self) -> Option<&gio::File> {
+        match &self.target {
+            Target::Location(f) => Some(f),
+            _ => None,
+        }
+    }
+
     fn blank(section: &'static str) -> Item {
         Item {
             section,
@@ -1123,6 +1133,14 @@ fn computer_items() -> Vec<Item> {
     let mut out = usual_computer_items();
     let order = ordered_places(&out.iter().filter_map(|i| i.key.clone()).collect::<Vec<_>>());
     out.sort_by_key(|i| i.key.as_ref().and_then(|k| order.iter().position(|o| o == k)));
+    // The file chooser: the files used last come first, and nothing in the
+    // Trash can be chosen.
+    if crate::chooser::active() {
+        out.retain(|i| !i.trash);
+        let mut recent = place(gio::File::for_uri(crate::chooser::RECENT), &tr("Recent"), "document-open-recent-symbolic");
+        recent.tooltip = Some(tr("Files used last"));
+        out.insert(0, recent);
+    }
     out
 }
 

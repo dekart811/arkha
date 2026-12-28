@@ -21,6 +21,7 @@ install -m755 target/release/arkha "$out/$name/arkha"
 install -m644 arkha.desktop LICENSE README.md "$out/$name/"
 install -m644 data/arkha.svg "$out/$name/arkha.svg"
 install -m644 data/io.github.dekart811.Arkha.metainfo.xml "$out/$name/"
+install -m644 packaging/portal/arkha.portal packaging/portal/org.freedesktop.impl.portal.desktop.arkha.service "$out/$name/"
 # The translations build.rs made from po/*.po.
 for mo in target/release/locale/*/LC_MESSAGES/arkha.mo; do
     [ -e "$mo" ] && install -Dm644 "$mo" "$out/$name/${mo#target/release/}"

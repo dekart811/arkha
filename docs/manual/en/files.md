@@ -3,7 +3,7 @@
 ## Copying and moving
 
 - **Copy** (<kbd>Ctrl</kbd>+<kbd>C</kbd>) or **Cut** (<kbd>Ctrl</kbd>+<kbd>X</kbd>) the selected items, go to another folder and **Paste** (<kbd>Ctrl</kbd>+<kbd>V</kbd>). Cut and paste moves them. **Paste Into Folder** pastes into the selected folder instead of the one you're in.
-- **Copy To…** and **Move To…** ask for the folder to copy or move to.
+- **Copy To…** and **Move To…** ask for the folder to copy or move to (see [File dialogs](file-dialogs.md)).
 - **Duplicate** makes a copy next to the original; **Make Link** (<kbd>Ctrl</kbd>+<kbd>M</kbd>) makes a link to it.
 
 Arkha's clipboard is the one Caja and Nautilus use: copy in one and paste in the other.

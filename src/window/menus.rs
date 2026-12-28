@@ -181,10 +181,12 @@ impl AppWindow {
                     add("open-new-tab", n_("Open in New _Tab"), "win.open-new-tab");
                     add("open-new-window", n_("Open in New _Window"), "win.open-new-window");
                 } else {
-                    let label = gio::AppInfo::default_for_type(&sel[0].ctype, false)
+                    // In the file chooser, opening a file is choosing it.
+                    let app = if self.chooser.is_some() { None } else { gio::AppInfo::default_for_type(&sel[0].ctype, false) };
+                    let label = app
                         .filter(|_| sel.iter().all(|r| r.ctype == sel[0].ctype))
                         .map(|a| fill(&tr("_Open With {program}"), &[("program", &a.display_name().replace('_', "__"))]))
-                        .unwrap_or_else(|| n_("_Open").into());
+                        .unwrap_or_else(|| if self.chooser.is_some() { n_("C_hoose").into() } else { n_("_Open").into() });
                     add("open", &label, "win.open");
                 }
                 // Caja's entry in search results.
@@ -290,7 +292,7 @@ impl AppWindow {
                     menu.append_section(None, &section);
                     section = gio::Menu::new();
                 }
-            } else if shown(k) {
+            } else if shown(k) && (self.chooser.is_none() || choose::in_menu(k)) {
                 if let Some(item) = entries.remove(k) {
                     section.append_item(&item);
                 }

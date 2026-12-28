@@ -31,6 +31,10 @@ fn with_store<R>(f: impl FnOnce(&glib::KeyFile) -> R) -> R {
 }
 
 fn save(kf: &glib::KeyFile) {
+    // The file chooser leaves Arkha's folder views as they are.
+    if crate::chooser::active() {
+        return;
+    }
     crate::util::save_settings(kf, &path());
 }
 

@@ -2,6 +2,7 @@
 //! Notes, Media Info), as Caja's. Emblems, notes and a custom icon are GVfs
 //! metadata, as Caja keeps them, so the two share them.
 
+use crate::chooser::{Kind, Request};
 use crate::i18n::{fill, n_, tr, trn};
 use gio::prelude::*;
 use gtk::prelude::*;
@@ -323,7 +324,7 @@ fn basic_page(dialog: &gtk::Dialog, files: &[gio::File], infos: &[gio::FileInfo]
     icon_button.add(img);
     {
         let (files, d, img, metas, info) = (files.to_vec(), dialog.clone(), img.clone(), metas.clone(), infos[0].clone());
-        icon_button.connect_clicked(move |_| choose_icon(&d, &files, &img, &metas, &info));
+        icon_button.connect_clicked(move |b| choose_icon(b, &d, &files, &img, &metas, &info));
     }
     head.pack_start(&icon_button, false, false, 0);
 
@@ -1208,43 +1209,51 @@ fn report(dialog: &gtk::Dialog, title: String) -> impl FnOnce(Vec<String>) + 'st
     }
 }
 
+/// The items' metadata, once read.
+type Metas = Rc<std::cell::RefCell<Option<Vec<Meta>>>>;
+
 /// The icon at the top of the Basic page, clicked: a picture for the items'
-/// icon, or (Revert) their own again. Kept as metadata::custom-icon, as Caja does.
-fn choose_icon(dialog: &gtk::Dialog, files: &[gio::File], img: &gtk::Image, metas: &Rc<std::cell::RefCell<Option<Vec<Meta>>>>, info: &gio::FileInfo) {
-    let has_custom = metas.borrow().as_ref().is_some_and(|m| m.iter().any(|m| !m.icon.is_empty() || !m.icon_name.is_empty()));
-    let chooser = gtk::FileChooserDialog::new(Some(&tr("Select Custom Icon")), Some(dialog), gtk::FileChooserAction::Open);
-    if has_custom {
-        chooser.add_button(&tr("_Revert"), gtk::ResponseType::Other(1));
-    }
-    chooser.add_button(&tr("_Cancel"), gtk::ResponseType::Cancel);
-    chooser.add_button(&tr("_Open"), gtk::ResponseType::Accept);
-    chooser.set_default_response(gtk::ResponseType::Accept);
-    let filter = gtk::FileFilter::new();
-    filter.set_name(Some(&tr("Images")));
-    filter.add_pixbuf_formats();
-    chooser.add_filter(filter);
-    let pictures = glib::user_special_dir(glib::UserDirectory::Pictures).filter(|p| p.is_dir()).unwrap_or_else(glib::home_dir);
-    let _ = chooser.set_current_folder(pictures);
-    // A preview of the picture under the cursor.
-    let preview = gtk::Image::new();
-    chooser.set_preview_widget(&preview);
-    chooser.connect_update_preview(move |c| {
-        let pb = c.preview_filename().and_then(|p| icons::load_at_scale(&p, 128).ok());
-        preview.set_from_pixbuf(pb.as_ref());
-        c.set_preview_widget_active(pb.is_some());
-    });
-    let response = chooser.run();
-    let picked = chooser.uri();
-    chooser.close();
-    use crate::metadata::Value;
-    let icon = match response {
-        gtk::ResponseType::Accept => match picked {
-            Some(uri) => uri.to_string(),
-            None => return,
-        },
-        gtk::ResponseType::Other(1) => String::new(),
-        _ => return,
+/// icon, or (Revert, if they have one) their own again.
+fn choose_icon(button: &gtk::Button, dialog: &gtk::Dialog, files: &[gio::File], img: &gtk::Image, metas: &Metas, info: &gio::FileInfo) {
+    let set = {
+        let (dialog, files, img, metas, info) = (dialog.clone(), files.to_vec(), img.clone(), metas.clone(), info.clone());
+        Rc::new(move |icon: String| set_icon(&dialog, &files, &img, &metas, &info, icon))
     };
+    let pick = {
+        let (dialog, set) = (dialog.clone(), set.clone());
+        move || {
+            let mut r = Request::new(Kind::Open { several: false }, &tr("Select Custom Icon"));
+            r.filters = vec![crate::placebutton::images()];
+            r.start = glib::user_special_dir(glib::UserDirectory::Pictures);
+            let set = set.clone();
+            crate::portal::ask(dialog.upcast_ref(), r, move |answer| {
+                if let Some(p) = answer.paths.first() {
+                    set(gio::File::for_path(p).uri().to_string());
+                }
+            });
+        }
+    };
+    let has_custom = metas.borrow().as_ref().is_some_and(|m| m.iter().any(|m| !m.icon.is_empty() || !m.icon_name.is_empty()));
+    if !has_custom {
+        pick();
+        return;
+    }
+    let menu = gtk::Menu::new();
+    let choose = gtk::MenuItem::with_mnemonic(&tr("_Select Custom Icon…"));
+    choose.connect_activate(move |_| pick());
+    let revert = gtk::MenuItem::with_mnemonic(&tr("_Revert"));
+    revert.connect_activate(move |_| set(String::new()));
+    menu.append(&choose);
+    menu.append(&revert);
+    menu.set_attach_widget(Some(button));
+    menu.show_all();
+    menu.popup_at_widget(button, gdk::Gravity::SouthWest, gdk::Gravity::NorthWest, None);
+}
+
+/// Gives the items this picture as their icon ("": their own again). Kept as
+/// metadata::custom-icon, as Caja does.
+fn set_icon(dialog: &gtk::Dialog, files: &[gio::File], img: &gtk::Image, metas: &Metas, info: &gio::FileInfo, icon: String) {
+    use crate::metadata::Value;
     let value = if icon.is_empty() { Value::Unset } else { Value::Text(icon.clone()) };
     let writes = files
         .iter()

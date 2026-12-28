@@ -18,6 +18,9 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
+/// How much is left of what can't be picked (see IconLabel::set_faint).
+pub const FAINT: f64 = 0.45;
+
 /// Separates the name from the captions in a label's text.
 pub const CAPTION_SEP: char = '\u{1f}';
 /// Starts the text of a label shown whole, not cut to the line limit (as
@@ -123,6 +126,12 @@ impl IconLabel {
     /// went behind the field. Set for each item before it's drawn.
     pub fn set_hidden(&self, on: bool) {
         self.imp().hidden.set(on);
+    }
+
+    /// The item can't be picked (a file where a folder is chosen): its name
+    /// is drawn faint. Set for each item before it's drawn.
+    pub fn set_faint(&self, on: bool) {
+        self.imp().faint.set(on);
     }
 
     fn draw_over(&self, widget: &gtk::Widget, cr: &gtk::cairo::Context, area: &gdk::Rectangle, text: &str, selected: bool) {
@@ -347,6 +356,7 @@ mod imp {
         pub x_shift: Cell<i32>,
         pub drop_target: Cell<bool>,
         pub hidden: Cell<bool>,
+        pub faint: Cell<bool>,
     }
 
     impl Default for IconLabel {
@@ -359,6 +369,7 @@ mod imp {
                 style: Cell::new((0, 0)),
                 x_shift: Cell::new(0),
                 drop_target: Cell::new(false),
+                faint: Cell::new(false),
                 hidden: Cell::new(false),
             }
         }
@@ -610,7 +621,14 @@ mod imp {
                     cr.clip();
                 }
             }
+            let faint = self.faint.get();
+            if faint {
+                cr.push_group();
+            }
             draw_lines(&widget.style_context(), cr, x, y, &self.drawn_layouts(widget, &text, false));
+            if faint && cr.pop_group_to_source().is_ok() {
+                let _ = cr.paint_with_alpha(FAINT);
+            }
             if shifted_clip {
                 let _ = cr.restore();
             }

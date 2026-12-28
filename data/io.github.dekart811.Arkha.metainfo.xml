@@ -27,6 +27,7 @@
       <li>Rename many files at once: change case, insert, remove, replace, number</li>
       <li>Undo and redo of file operations, and copies checked against their originals</li>
       <li>Checksums (MD5, SHA-1, SHA-256, CRC32 and more) in a file’s properties</li>
+      <li>File dialogs for other programs, through the desktop’s portal</li>
       <li>Your own context menu entries and thumbnailers, and every keyboard shortcut changeable</li>
     </ul>
     <p>
