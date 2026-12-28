@@ -2035,15 +2035,18 @@ impl AppWindow {
         let (n, fraction) = ops::summary();
         // Not with operations shown in their own window (a setting).
         let own_window = config::with(|s| s.ops_window);
+        // Its popover first, and at once (popdown() fades it out): with the
+        // button gone while the popover was still opening, it was hidden but
+        // kept the input, and nothing in the window could be clicked.
+        if n == 0 || own_window {
+            self.ops_pop.hide();
+        }
         self.ops_btn.set_visible(n > 0 && !own_window);
         self.ops_bar.set_fraction(fraction);
         self.ops_btn.set_tooltip_text(Some(&match n {
             0 => tr("File operations"),
             n => fill(&trn("{n} file operation", "{n} file operations", n as u64), &[("n", &n)]),
         }));
-        if n == 0 || own_window {
-            self.ops_pop.popdown();
-        }
     }
 
     /// Puts the location bar's button groups in the order from the settings.
