@@ -69,6 +69,7 @@ type RawChoice = (String, String, Vec<(String, String)>, String);
 /// `arkha --file-chooser`: the process programs' requests come to.
 pub fn serve() -> glib::ExitCode {
     chooser::set_active();
+    std::thread::spawn(answer_bus);
     // Apart from Arkha itself: never handed anything of its, and not taking
     // its names (or the file managers' one, see fm1.rs) on the bus.
     let app = gtk::Application::new(Some("io.github.dekart811.Arkha.FileChooser"), gio::ApplicationFlags::NON_UNIQUE);
@@ -77,6 +78,21 @@ pub fn serve() -> glib::ExitCode {
         crate::scroll::init();
         crate::a11y::fix_defunct_states();
         app.set_inactivity_timeout(IDLE_MS);
+    });
+    // Nothing to show until asked; waits for that (see IDLE_MS).
+    app.connect_activate(|app| drop(app.hold()));
+    app.run_with_args(&["arkha"])
+}
+
+/// Takes the name on the bus and hands the calls on to the main thread: in a
+/// thread of its own, from before GTK starts. Where no session manager runs
+/// (xmonad, for one), GTK asks the portal something as it starts and waits for
+/// the answer. The portal, if it's what started this, is waiting too: for the
+/// name, and then for an answer to its first question (the properties). They
+/// waited for each other, until the portal went without file choosers.
+fn answer_bus() {
+    let context = glib::MainContext::new();
+    let _ = context.with_thread_default(|| {
         gio::bus_own_name(
             gio::BusType::Session,
             NAME,
@@ -89,15 +105,28 @@ pub fn serve() -> glib::ExitCode {
             |_, _| {},
             // Another one has it, or the session is over.
             |_, _| {
-                if let Some(app) = own_app().filter(|a| a.windows().is_empty()) {
-                    app.quit();
-                }
+                glib::MainContext::default().spawn(async {
+                    if let Some(app) = own_app().filter(|a| a.windows().is_empty()) {
+                        app.quit();
+                    }
+                });
             },
         );
+        glib::MainLoop::new(Some(&context), false).run();
     });
-    // Nothing to show until asked; waits for that (see IDLE_MS).
-    app.connect_activate(|app| drop(app.hold()));
-    app.run_with_args(&["arkha"])
+}
+
+/// A call on its way to the main thread.
+struct Handed(gio::DBusMethodInvocation);
+
+// SAFETY: GDBus answers calls from any thread (its skeletons can even handle
+// each in one of its own), and it's moved, not shared.
+unsafe impl Send for Handed {}
+
+impl Handed {
+    fn take(self) -> gio::DBusMethodInvocation {
+        self.0
+    }
 }
 
 fn own_app() -> Option<gtk::Application> {
@@ -107,22 +136,47 @@ fn own_app() -> Option<gtk::Application> {
 fn register(conn: &gio::DBusConnection) -> Result<(), glib::Error> {
     let node = gio::DBusNodeInfo::for_xml(INTERFACES)?;
     let Some(iface) = node.lookup_interface(CHOOSER) else { return Ok(()) };
-    // GLib calls it on the main thread (where this registers).
+    // GLib calls it on this thread (answer_bus); GTK is the main one's. Those
+    // that come before it has started wait there.
     conn.register_object(
         PATH,
         &iface,
         |conn, sender, _, _, method, params, invocation| {
             // (o handle, s app_id, s parent_window, s title, a{sv} options)
-            let text = |i| params.child_value(i).str().unwrap_or_default().to_string();
-            let request = read_request(method, &text(2), &text(3), &params.child_value(4));
-            if let Some(app) = own_app() {
-                open(&app, &conn, sender, &text(0), request, invocation);
-            }
+            let (method, sender, call) = (method.to_string(), sender.to_string(), Handed(invocation));
+            // Before it's handed on: it could be taken back at once.
+            let taken_back = register_request(&conn, params.child_value(0).str().unwrap_or_default());
+            glib::MainContext::default().spawn(async move {
+                let text = |i| params.child_value(i).str().unwrap_or_default().to_string();
+                let request = read_request(&method, &text(2), &text(3), &params.child_value(4));
+                if let Some(app) = own_app() {
+                    open(&app, &conn, &sender, &text(0), request, taken_back, call.take());
+                }
+            });
         },
         |_, _, _, _, _| glib::Variant::from(()),
         |_, _, _, _, _, _| false,
     )?;
     Ok(())
+}
+
+/// The call's Request object: with it, the program can take its question back
+/// (it was closed, say).
+fn register_request(conn: &gio::DBusConnection, handle: &str) -> Option<gio::RegistrationId> {
+    let iface = gio::DBusNodeInfo::for_xml(INTERFACES).ok()?.lookup_interface(REQUEST)?;
+    conn.register_object(
+        handle,
+        &iface,
+        |_, _, handle, _, _, _, invocation| {
+            invocation.return_value(None);
+            let handle = handle.to_string();
+            // (After the chooser's opening, handed on earlier.)
+            glib::MainContext::default().spawn(async move { close(&handle) });
+        },
+        |_, _, _, _, _| glib::Variant::from(()),
+        |_, _, _, _, _, _| false,
+    )
+    .ok()
 }
 
 thread_local! {
@@ -139,7 +193,7 @@ fn close(handle: &str) {
 }
 
 /// Opens a chooser for a call, and answers it once something is chosen.
-fn open(app: &gtk::Application, conn: &gio::DBusConnection, sender: &str, handle: &str, request: Request, invocation: gio::DBusMethodInvocation) {
+fn open(app: &gtk::Application, conn: &gio::DBusConnection, sender: &str, handle: &str, request: Request, taken_back: Option<gio::RegistrationId>, invocation: gio::DBusMethodInvocation) {
     // What to undo once it's answered: the Request object, and watching
     // for the caller to go.
     type Cleanup = Rc<RefCell<Vec<Box<dyn FnOnce()>>>>;
@@ -162,25 +216,11 @@ fn open(app: &gtk::Application, conn: &gio::DBusConnection, sender: &str, handle
             OPEN.with(|o| o.borrow_mut().remove(&handle));
         }));
     }
-    // The program can take its question back (it was closed, say).
-    let iface = gio::DBusNodeInfo::for_xml(INTERFACES).ok().and_then(|n| n.lookup_interface(REQUEST));
-    if let Some(iface) = iface {
-        let id = conn.register_object(
-            handle,
-            &iface,
-            |_, _, handle, _, _, _, invocation| {
-                invocation.return_value(None);
-                close(handle);
-            },
-            |_, _, _, _, _| glib::Variant::from(()),
-            |_, _, _, _, _, _| false,
-        );
-        if let Ok(id) = id {
-            let conn = conn.clone();
-            cleanup.borrow_mut().push(Box::new(move || {
-                let _ = conn.unregister_object(id);
-            }));
-        }
+    if let Some(id) = taken_back {
+        let conn = conn.clone();
+        cleanup.borrow_mut().push(Box::new(move || {
+            let _ = conn.unregister_object(id);
+        }));
     }
     let watch = gio::bus_watch_name_on_connection(conn, sender, gio::BusNameWatcherFlags::NONE, |_, _, _| {}, {
         let handle = handle.to_string();
