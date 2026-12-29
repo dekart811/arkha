@@ -3,6 +3,10 @@
 //! "remember view and sorting for each folder" preference is on. Only what
 //! differs from the defaults (Preferences) is kept: a setting set back to
 //! its default goes, and so does a folder with nothing left.
+//!
+//! The file chooser has its own, in chooser-folders.conf: the sorting and
+//! the info panel, whatever that preference says (its view is the same in
+//! every folder).
 
 use std::cell::RefCell;
 
@@ -19,10 +23,23 @@ thread_local! {
 }
 
 fn path() -> std::path::PathBuf {
-    crate::config::arkha_file("folders.conf")
+    if crate::chooser::active() { chooser_path() } else { crate::config::arkha_file("folders.conf") }
+}
+
+fn chooser_path() -> std::path::PathBuf {
+    crate::config::arkha_file("chooser-folders.conf")
+}
+
+/// Whether each folder keeps its own sorting and info panel.
+pub fn keep_own() -> bool {
+    crate::chooser::active() || crate::config::with(|s| s.per_folder)
 }
 
 fn with_store<R>(f: impl FnOnce(&glib::KeyFile) -> R) -> R {
+    // The chooser's is read each time: Arkha changes it too (see follow).
+    if crate::chooser::active() {
+        return f(&crate::util::load_settings(&path()).unwrap_or_default());
+    }
     STORE.with(|s| {
         let mut s = s.borrow_mut();
         let kf = s.get_or_insert_with(|| crate::util::load_settings(&path()).unwrap_or_default());
@@ -31,10 +48,6 @@ fn with_store<R>(f: impl FnOnce(&glib::KeyFile) -> R) -> R {
 }
 
 fn save(kf: &glib::KeyFile) {
-    // The file chooser leaves Arkha's folder views as they are.
-    if crate::chooser::active() {
-        return;
-    }
     crate::util::save_settings(kf, &path());
 }
 
@@ -110,29 +123,41 @@ pub fn forget(uri: &str) {
 /// deleted in Arkha: (URI before, URI now, None if deleted). Moved, a
 /// folder's settings and those of the folders in it go along; deleted,
 /// they go (kept by its URI, a renamed folder lost them, and a deleted
-/// one's stayed in the file for good).
+/// one's stayed in the file for good). Those of the file chooser too; what
+/// it moves itself leaves Arkha's as they are, which a running Arkha keeps
+/// in memory.
 pub fn follow(went: &[(String, Option<String>)]) {
     with_store(|kf| {
-        let mut changed = false;
-        for g in kf.groups().iter().map(|g| g.to_string()) {
-            let hit = went.iter().find_map(|(old, new)| {
-                let rest = if g == *old { Some(String::new()) } else { g.strip_prefix(&format!("{old}/")).map(|r| format!("/{r}")) };
-                rest.map(|r| new.as_ref().map(|n| format!("{n}{r}")))
-            });
-            let Some(to) = hit else { continue };
-            if let Some(to) = to {
-                for k in kf.keys(&g).map(|k| k.iter().map(|k| k.to_string()).collect::<Vec<_>>()).unwrap_or_default() {
-                    if let Ok(v) = kf.value(&g, &k) {
-                        kf.set_value(&to, &k, &v);
-                    }
-                }
-            }
-            changed |= kf.remove_group(&g).is_ok();
-        }
-        if changed {
+        if follow_in(kf, went) {
             save(kf);
         }
-    })
+    });
+    if !crate::chooser::active() {
+        if let Some(kf) = crate::util::load_settings(&chooser_path()).filter(|kf| follow_in(kf, went)) {
+            crate::util::save_settings(&kf, &chooser_path());
+        }
+    }
+}
+
+/// follow() for the folders in `kf`; whether any changed.
+fn follow_in(kf: &glib::KeyFile, went: &[(String, Option<String>)]) -> bool {
+    let mut changed = false;
+    for g in kf.groups().iter().map(|g| g.to_string()) {
+        let hit = went.iter().find_map(|(old, new)| {
+            let rest = if g == *old { Some(String::new()) } else { g.strip_prefix(&format!("{old}/")).map(|r| format!("/{r}")) };
+            rest.map(|r| new.as_ref().map(|n| format!("{n}{r}")))
+        });
+        let Some(to) = hit else { continue };
+        if let Some(to) = to {
+            for k in kf.keys(&g).map(|k| k.iter().map(|k| k.to_string()).collect::<Vec<_>>()).unwrap_or_default() {
+                if let Ok(v) = kf.value(&g, &k) {
+                    kf.set_value(&to, &k, &v);
+                }
+            }
+        }
+        changed |= kf.remove_group(&g).is_ok();
+    }
+    changed
 }
 
 /// Number of folders with remembered settings.
@@ -209,7 +234,19 @@ mod tests {
         set_view("file:///p/photos/2026", other("compact"));
         set_view("file:///p/photos2", other("list"));
         set_view("file:///p/old", other("list"));
+        // (The file chooser's, in a file of its own.)
+        let theirs = glib::KeyFile::new();
+        for g in ["file:///p/photos/2026", "file:///p/old", "file:///p/photos2"] {
+            theirs.set_string(g, "sort_by", "mtime");
+        }
+        crate::util::save_settings(&theirs, &chooser_path());
         follow(&[("file:///p/photos".into(), Some("file:///q/pictures".into())), ("file:///p/old".into(), None)]);
+        let theirs = crate::util::load_settings(&chooser_path()).unwrap();
+        let mut groups: Vec<String> = theirs.groups().iter().map(|g| g.to_string()).collect();
+        groups.sort();
+        assert_eq!(groups, ["file:///p/photos2", "file:///q/pictures/2026"]);
+        assert_eq!(theirs.string("file:///q/pictures/2026", "sort_by").unwrap(), "mtime");
+        let _ = std::fs::remove_file(chooser_path());
         assert_eq!(get("file:///q/pictures").view.as_deref(), Some(other("list")));
         assert_eq!(get("file:///q/pictures/2026").view.as_deref(), Some(other("compact")));
         assert_eq!(get("file:///p/photos").view, None);

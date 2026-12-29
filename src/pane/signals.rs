@@ -144,6 +144,9 @@ impl Pane {
                     return;
                 }
                 let width = total - pn.position();
+                if p.info.width.get() > 0 {
+                    p.info.width.set(info_width(pn));
+                }
                 let g = gen.get() + 1;
                 gen.set(g);
                 let (w, gen) = (w.clone(), gen.clone());

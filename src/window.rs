@@ -2312,9 +2312,6 @@ impl AppWindow {
         }
     }
 
-    /// A sort order the user picked in `pane`: remembered for its folder (and
-    /// applied to other tabs showing it) with per-folder views on, otherwise
-    /// the new sorting everywhere.
     /// View → Visible Columns, as in Caja.
     fn show_column_chooser(&self) {
         let d = gtk::Dialog::with_buttons(Some(&tr("Visible Columns")), Some(&self.window), gtk::DialogFlags::DESTROY_WITH_PARENT, &[(tr("_Close").as_str(), gtk::ResponseType::Close)]);
@@ -2330,10 +2327,16 @@ impl AppWindow {
         d.show_all();
     }
 
+    /// A sort order the user picked in `pane`: remembered for its folder (and
+    /// applied to other tabs showing it) with per-folder views on, otherwise
+    /// the new sorting everywhere.
     fn user_sort(self: &Rc<Self>, pane: &Rc<Pane>, by: &str, desc: bool) {
-        if config::with(|s| s.per_folder) {
+        if folders::keep_own() {
             let folder = pane.current();
-            folders::set_sort(&folder.uri(), by, desc);
+            // (Recent comes with the latest first each time.)
+            if !crate::chooser::is_recent(&folder) {
+                folders::set_sort(&folder.uri(), by, desc);
+            }
             for_all_panes(|p| {
                 if p.current().equal(&folder) {
                     p.apply_sort(by, desc);

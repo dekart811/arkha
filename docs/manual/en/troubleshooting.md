@@ -31,6 +31,7 @@ Thumbnails are kept in `~/.cache/thumbnails`, shared with Caja and other program
 | `~/.config/arkha/arkha.conf` | The preferences |
 | `~/.config/arkha/folders.conf` | Each folder's view and sorting |
 | `~/.config/arkha/chooser.conf` | The file dialogs' size, view and columns |
+| `~/.config/arkha/chooser-folders.conf` | Each folder's sorting and info panel in the file dialogs |
 | `~/.config/arkha/actions.conf` | Your own context menu commands |
 | `~/.config/arkha/thumbnailers.conf` | Your own thumbnailers |
 

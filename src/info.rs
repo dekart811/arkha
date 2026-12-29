@@ -8,7 +8,7 @@
 //! for which selection is decided in pane.rs.
 
 use crate::i18n::{fill, n_, tr, trn};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -18,6 +18,9 @@ use gio::prelude::*;
 use gtk::prelude::*;
 
 use crate::{config, icons, util};
+
+/// Narrower, the details have no room beside their names.
+pub const LEAST_WIDTH: i32 = 180;
 
 /// What to show for a folder without a cover.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -58,6 +61,10 @@ fn custom_icon(info: &gio::FileInfo) -> Option<Custom> {
 
 pub struct InfoPanel {
     pub widget: gtk::ScrolledWindow,
+    /// How wide it is, or is about to be; 0 until its place is known (see
+    /// pane.rs's place_info). Its allocation is only right after the next
+    /// layout.
+    pub width: Cell<i32>,
     image: gtk::Image,
     name: gtk::Label,
     details: gtk::Grid,
@@ -91,8 +98,10 @@ impl InfoPanel {
         b.add(&name);
         b.add(&details);
         let widget = gtk::ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
-        widget.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-        widget.set_size_request(120, -1);
+        // (Never would keep it as wide as its picture: External leaves it
+        // free to be dragged narrower, and the picture is made to fit then.)
+        widget.set_policy(gtk::PolicyType::External, gtk::PolicyType::Automatic);
+        widget.set_size_request(LEAST_WIDTH, -1);
         widget.add(&b);
         widget.show_all();
         // The pane decides when it's visible (its show_all stays out).
@@ -100,6 +109,7 @@ impl InfoPanel {
         widget.set_no_show_all(true);
         let panel = Rc::new(InfoPanel {
             widget,
+            width: Cell::new(0),
             image,
             name,
             details,
@@ -409,8 +419,9 @@ impl InfoPanel {
     /// off the main thread. `orient`: turn photos the way their camera
     /// recorded (thumbnails are already upright).
     fn load_image(self: &Rc<Self>, file: &Path, gen: u64, orient: bool) {
-        let alloc = self.widget.allocated_width();
-        let width = (if alloc > 1 { alloc } else { config::with(|s| s.info_panel_width) } - 24).max(64);
+        // (Before it's laid out: with room for the divider beside it.)
+        let panel = if self.width.get() > 0 { self.width.get() } else { config::with(|s| s.info_panel_width) - 8 };
+        let width = (panel - 24).max(64);
         let natural = gdk_pixbuf::Pixbuf::file_info(file).map(|(_, w, _)| w).unwrap_or(width);
         let width = width.min(natural.max(1));
         let f = gio::File::for_path(file);

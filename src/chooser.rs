@@ -6,7 +6,8 @@
 //! open: its windows never hand folders over to that one, and what's changed
 //! in them never goes into Arkha's settings (see config::update). The few
 //! things worth keeping (its size, view, columns) have their own file,
-//! chooser.conf.
+//! chooser.conf, and each folder's sorting and info panel another (see
+//! folders.rs).
 //!
 //! Here is what's asked for and answered, and the bar at the window's
 //! bottom; window/choose.rs has what the window does with them.
@@ -267,7 +268,6 @@ pub fn read_settings() {
     let kept = crate::util::load_settings(&config::arkha_file("chooser.conf"));
     config::read_again(|s| {
         s.per_folder = false;
-        s.info_panel = false;
         s.show_toolbar = false;
         s.toolbar_text = false;
         s.show_locbar = true;
@@ -276,7 +276,7 @@ pub fn read_settings() {
         s.show_zoom_buttons = false;
         s.show_view_buttons = true;
         s.show_split_button = false;
-        s.show_info_button = false;
+        s.show_info_button = true;
         s.always_show_tabs = false;
         s.focus_follows_mouse = false;
         s.ops_window = false;
@@ -284,7 +284,8 @@ pub fn read_settings() {
         s.single_click = false;
         s.maximized = false;
         s.default_view = "list".into();
-        s.width = 900;
+        // (With room for the usual columns beside the info panel.)
+        s.width = 1010;
         s.height = 600;
         if let Some(kf) = &kept {
             config::read_chooser(kf, s);

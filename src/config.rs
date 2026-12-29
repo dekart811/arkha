@@ -472,7 +472,7 @@ fn checked(mut s: Settings) -> Settings {
     }
     s.own_colors.retain(|c| gdk::RGBA::parse(c).is_ok());
     s.sidebar_row_height = s.sidebar_row_height.clamp(0, 200);
-    s.info_panel_width = s.info_panel_width.clamp(120, 1200);
+    s.info_panel_width = s.info_panel_width.clamp(crate::info::LEAST_WIDTH, 1200);
     s
 }
 
@@ -530,7 +530,7 @@ macro_rules! chooser_settings {
         }
     };
 }
-chooser_settings!(show_hidden, default_view, icon_size, list_size, sort_by, sort_desc, folders_first, width, height, sidebar_width, sidebar_collapsed, list_columns);
+chooser_settings!(show_hidden, default_view, icon_size, list_size, folders_first, width, height, sidebar_width, sidebar_collapsed, list_columns, info_panel_width);
 
 /// Changes the settings for the tests on this thread only, without saving
 /// them (a file all the tests share).
@@ -752,7 +752,7 @@ mod tests {
         assert_eq!(s.sidebar_sections, ["bookmarks", "computer", "devices"]);
         assert_eq!(s.sidebar_collapsed, ["devices"]);
         assert_eq!(s.sidebar_row_height, 200);
-        assert_eq!(s.info_panel_width, 120);
+        assert_eq!(s.info_panel_width, crate::info::LEAST_WIDTH);
         // Invalid levels are the default ones; a size beyond them is the
         // largest.
         assert_eq!(s.list_levels, LIST_SIZES);

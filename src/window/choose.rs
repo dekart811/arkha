@@ -12,7 +12,7 @@ const ACTIONS: &[&str] = &[
     "open", "new-folder", "cut", "copy", "paste", "paste-into", "undo", "redo", "select-all", "invert-selection", "select-pattern", "rename",
     "duplicate", "trash", "delete", "properties", "back", "forward", "up", "home", "go-root", "go-desktop", "go-uri", "reload", "location",
     "filter", "escape", "open-parent", "zoom-in", "zoom-out", "zoom-normal", "add-bookmark", "connect-server", "stop", "show-hidden",
-    "visible-columns", "sort-by", "sort-desc", "folders-first", "view-mode", "clear-history",
+    "visible-columns", "sort-by", "sort-desc", "folders-first", "view-mode", "info-panel", "clear-history",
 ];
 
 /// The context menus' entries there, by key.
@@ -74,6 +74,7 @@ impl AppWindow {
             self.view_box.remove(b);
         }
         bar.pack_start(&self.view_box, false, false, 0);
+        bar.pack_start(&self.info_btn, false, false, 0);
         bar.pack_start(&self.ops_btn, false, false, 0);
         let menu = gio::Menu::new();
         let section = |items: &[(&str, &str)]| {

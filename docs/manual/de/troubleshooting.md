@@ -31,6 +31,7 @@ Vorschaubilder werden in `~/.cache/thumbnails` aufbewahrt, geteilt mit Caja und 
 | `~/.config/arkha/arkha.conf` | Die Einstellungen |
 | `~/.config/arkha/folders.conf` | Die Ansicht und Sortierung jedes Ordners |
 | `~/.config/arkha/chooser.conf` | Größe, Ansicht und Spalten der Dateidialoge |
+| `~/.config/arkha/chooser-folders.conf` | Sortierung und Infobereich jedes Ordners in den Dateidialogen |
 | `~/.config/arkha/actions.conf` | Ihre eigenen Befehle im Kontextmenü |
 | `~/.config/arkha/thumbnailers.conf` | Ihre eigenen Vorschauerzeuger |
 

@@ -1383,7 +1383,7 @@ impl Pane {
             return;
         }
         if self.recent_order.replace(false) {
-            let (by, desc) = config::with(|s| (s.sort_by.clone(), s.sort_desc));
+            let (by, desc) = self.folder_sort();
             self.apply_sort(&by, desc);
         }
 
@@ -1499,9 +1499,7 @@ impl Pane {
             // As they come, until a column is clicked to sort by it.
             p.recent_order.set(true);
             p.store.set_unsorted();
-            for (_, col) in &p.sort_cols {
-                col.set_sort_indicator(false);
-            }
+            p.show_sort_arrow();
             p.add_rows(rows, true);
             p.finish_load(gen);
         });
@@ -2712,7 +2710,7 @@ impl Pane {
     /// Shows or hides the info panel in this folder (remembered for it, or
     /// for every folder when folders don't keep their own settings).
     pub fn set_info_panel(&self, on: bool) {
-        if config::with(|s| s.per_folder) {
+        if folders::keep_own() {
             folders::set_info_panel(&self.current().uri(), on);
         } else {
             config::update(|s| s.info_panel = on);
@@ -2777,20 +2775,27 @@ impl Pane {
             return;
         }
         self.info.widget.show();
-        let paned = self.info_paned.clone();
-        let place = move || {
-            let total = paned.allocated_width();
-            if total > 1 {
-                paned.set_position((total - config::with(|s| s.info_panel_width)).max(100));
-            }
-            total > 1
-        };
-        if !place() {
-            // Not laid out yet (a new tab): once it is.
-            glib::idle_add_local_once(move || {
-                place();
-            });
+        if self.info_paned.allocated_width() > 1 {
+            place_info(&self.info_paned, &self.info);
+            return;
         }
+        // Not laid out yet (a new tab, maybe in the background): once it is.
+        let info = Rc::downgrade(&self.info);
+        let handler: Rc<Cell<Option<glib::SignalHandlerId>>> = Rc::default();
+        let once = handler.clone();
+        handler.set(Some(self.info_paned.connect_size_allocate(move |paned, a| {
+            if a.width() <= 1 {
+                return;
+            }
+            let Some(id) = once.take() else { return };
+            paned.disconnect(id);
+            let (paned, info) = (paned.clone(), info.clone());
+            glib::idle_add_local_once(move || {
+                if let Some(info) = info.upgrade() {
+                    place_info(&paned, &info);
+                }
+            });
+        })));
     }
 
     /// The column whose header's right edge (the divider for resizing it)
@@ -3359,6 +3364,8 @@ impl Pane {
             self.icon_view.set_model(None::<&gtk::TreeModel>);
             if self.tree_view.model().is_none() {
                 self.tree_view.set_model(Some(&self.filter));
+                // (GTK takes the arrow away with the model.)
+                self.show_sort_arrow();
             }
         } else {
             self.tree_view.set_model(None::<&gtk::TreeModel>);
@@ -3826,14 +3833,30 @@ impl Pane {
         let s = config::get();
         let fv = folders::get(&self.current().uri());
         // The info panel: per folder, or the same everywhere.
-        let info = if s.per_folder { fv.info_panel.unwrap_or(false) } else { s.info_panel };
+        let info = if folders::keep_own() { fv.info_panel.unwrap_or(false) } else { s.info_panel };
         self.info_on.set(info);
         self.info.reset();
         self.update_info();
-        if !s.per_folder {
-            return;
+        if s.per_folder {
+            self.apply_folder_view(fv.view.as_deref().unwrap_or(&s.default_view));
         }
-        let mode = ViewMode::from_str(fv.view.as_deref().unwrap_or(&s.default_view));
+        if folders::keep_own() {
+            let (by, desc) = self.folder_sort();
+            if (by.clone(), desc) != self.sort_state() {
+                self.apply_sort(&by, desc);
+            }
+        }
+    }
+
+    /// The open folder's own sorting, or the usual one.
+    fn folder_sort(&self) -> (String, bool) {
+        let own = if folders::keep_own() { folders::get(&self.current().uri()).sort } else { None };
+        own.unwrap_or_else(|| config::with(|s| (s.sort_by.clone(), s.sort_desc)))
+    }
+
+    /// Switches to the view this folder is shown in.
+    fn apply_folder_view(&self, view: &str) {
+        let mode = ViewMode::from_str(view);
         // Moving through the columns stays in the columns view (as in
         // Finder), whatever the folders' own views are.
         let in_columns = self.keep_columns.get() && self.mode.get() == ViewMode::Columns;
@@ -3843,10 +3866,6 @@ impl Pane {
         } else if mode != self.mode.get() && !in_columns {
             self.auto_list.set(None);
             self.set_mode(mode);
-        }
-        let (by, desc) = fv.sort.unwrap_or((s.sort_by, s.sort_desc));
-        if (by.clone(), desc) != self.sort_state() {
-            self.apply_sort(&by, desc);
         }
     }
 
@@ -3884,10 +3903,19 @@ impl Pane {
         // Force a resort even when unchanged (e.g. folders-first toggled).
         self.store.set_sort_column_id(gtk::SortColumn::Index((id + 1) % crate::details::sort_count()), order);
         self.store.set_sort_column_id(gtk::SortColumn::Index(id), order);
-        for (cid, col) in &self.sort_cols {
-            col.set_sort_indicator(*cid == id);
-            if *cid == id {
-                col.set_sort_order(order);
+        self.show_sort_arrow();
+    }
+
+    /// The arrow in the header of the column the rows are sorted by.
+    fn show_sort_arrow(&self) {
+        let sorted = self.store.sort_column_id();
+        for (id, col) in &self.sort_cols {
+            match sorted {
+                Some((gtk::SortColumn::Index(by), order)) if by == *id => {
+                    col.set_sort_indicator(true);
+                    col.set_sort_order(order);
+                }
+                _ => col.set_sort_indicator(false),
             }
         }
     }
@@ -4471,6 +4499,26 @@ fn empty_from_end(store: &gtk::ListStore) {
 /// over (as for a floating widget, which a model isn't), so the filter,
 /// its list and all its rows were never freed: every closed tab stayed in
 /// memory. g_object_new hands over its reference properly.
+/// Gives the info panel its remembered width.
+fn place_info(paned: &gtk::Paned, info: &crate::info::InfoPanel) {
+    let total = paned.allocated_width();
+    if total > 1 {
+        paned.set_position((total - config::with(|s| s.info_panel_width)).max(100));
+        info.width.set(info_width(paned));
+    }
+}
+
+/// The info panel's width as its divider is now.
+fn info_width(paned: &gtk::Paned) -> i32 {
+    use glib::translate::{ToGlibPtr, ToGlibPtrMut};
+    let mut divider = 0i32.to_value();
+    let paned_widget: &gtk::Widget = paned.upcast_ref();
+    // SAFETY: a property GtkPaned has, read into a value of its type.
+    // (gtk-rs's own style_get_property gives GTK a value without one.)
+    unsafe { gtk::ffi::gtk_widget_style_get_property(paned_widget.to_glib_none().0, c"handle-size".as_ptr(), divider.to_glib_none_mut().0) };
+    paned.allocated_width() - paned.position() - divider.get::<i32>().unwrap_or(0)
+}
+
 fn new_filter(child: &impl IsA<gtk::TreeModel>) -> gtk::TreeModelFilter {
     glib::Object::builder().property("child-model", child.as_ref()).build()
 }

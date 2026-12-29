@@ -24,7 +24,7 @@ gt_check "FileManager1 is still Arkha's" "$(owner org.freedesktop.FileManager1)"
 if [ "$BACKEND" = x11 ]; then
   w=$(xdotool search --onlyvisible --name '^Copy To$' | tail -1); main=$(xdotool search --onlyvisible --name '^from$' | tail -1)
   gt_check "in front of Arkha's window" "$(xprop -id "$w" WM_TRANSIENT_FOR | sed 's/.*# //')" "$(printf '0x%x' "$main")"
-  gt_check "centred over it (1200x800)" "$(xdotool getwindowgeometry --shell "$w" | sed -n 's/^[XY]=//p' | tr '\n' ' ')" "150 100 "
+  gt_check "centred over it (1200x800)" "$(xdotool getwindowgeometry --shell "$w" | sed -n 's/^[XY]=//p' | tr '\n' ' ')" "95 100 "
   gt_check "not in the taskbar" "$(xprop -id "$w" _NET_WM_STATE | grep -c SKIP_TASKBAR)" 1
 fi
 act copy-to; gt_check "one at a time" "$(GT_A11Y_PID=$pid gt_a11y windows | wc -l)" 1

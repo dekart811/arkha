@@ -20,7 +20,7 @@ Ticking or unticking it restarts the desktop's portal. File dialogs that are ope
 
 **Recent**, at the top of the side pane, lists the files used last.
 
-Type `/` or `~`, or press <kbd>Ctrl</kbd>+<kbd>L</kbd>, to type a path. The magnifying glass (<kbd>Ctrl</kbd>+<kbd>F</kbd>) searches here and in the subfolders. The menu at the right has hidden files, the list's columns, bookmarks, servers and **Open in Arkha**.
+Type `/` or `~`, or press <kbd>Ctrl</kbd>+<kbd>L</kbd>, to type a path. The magnifying glass (<kbd>Ctrl</kbd>+<kbd>F</kbd>) searches here and in the subfolders. The button beside the views (<kbd>F11</kbd>) shows the info panel: the selected file's picture and details, in the folders where you turn it on. The menu at the right has hidden files, the list's columns, bookmarks, servers and **Open in Arkha**.
 
 Only files that other programs can reach can be chosen. On network places that needs GVfs's folder for them (on Debian and Ubuntu, the package `gvfs-fuse`).
 
@@ -30,4 +30,4 @@ Type the name at the bottom, or click a file to take over its name. If there's a
 
 When a program saves several files at once, you only choose the folder. A file whose name is taken there gets a number: nothing is replaced.
 
-> The window's size, view and columns are kept for the next time, apart from Arkha's own.
+> The window's size, view and columns are kept for the next time, and for each folder its sorting and whether it shows the info panel, apart from Arkha's own: a folder can be sorted by date here and by name in Arkha.
