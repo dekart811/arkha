@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "arkha"
-version = "1.4.0"
+version = "1.5.0-dev"
 dependencies = [
  "async-channel",
  "blake2",
