@@ -3,7 +3,10 @@
 # the home folder first), in target/gui-tests/screenshots-<theme>-x11/:
 # icons.png (the icon view with the info panel), split.png (split view with
 # tabs, one pane in the list view), rename.png (Rename All) and
-# checksums.png (a picture's Properties, its checksums).
+# checksums.png (a picture's Properties, its checksums); open.png and
+# save.png (the file dialog other programs get: a picture to open, with the
+# info panel, and a file to save, in a list sorted by date).
+# SHOTS="open save" takes only those named.
 THEME=${2:-light}
 GT_NAME=screenshots-$THEME
 GT_WM=none
@@ -54,6 +57,9 @@ start() { gt_arkha "$@"; xdotool mousemove 2790 1090; }
 # apart TITLE DIALOG: the main window to the left, the dialog to the right.
 apart() { xdotool windowmove "$(top "$1")" 40 60; sleep 0.5; xdotool windowmove "$2" 1600 150; sleep 1; }
 
+want() { case " ${SHOTS:-icons split rename checksums open save} " in *" $1 "*) ;; *) return 1 ;; esac; }
+
+if want icons; then
 # The icon view one size up, the info panel, a picture selected.
 conf 1180 720
 start "$H/Pictures"
@@ -63,6 +69,8 @@ gt_type "Lake"; sleep 6; gt_quiet
 shot icons "$(top Pictures)"
 gt_quit
 
+fi
+if want split; then
 # Split view: home in the icon view, an album in the list view; two tabs each.
 conf 1420 720
 start "$H"
@@ -75,6 +83,8 @@ gt_type "03"; sleep 6; gt_quiet
 shot split "$(top "Selma")"
 gt_quit
 
+fi
+if want rename; then
 # Rename All on the holiday pictures: IMG_ replaced by "Holiday ".
 conf 1000 640
 start "$H/Pictures/Holiday"
@@ -87,6 +97,8 @@ gt_quiet
 shot rename "$(top Rename)"
 gt_quit
 
+fi
+if want checksums; then
 # A picture's Properties: its checksums (the Basic tab would show this
 # machine's paths, Permissions its user name).
 conf 1000 640
@@ -99,4 +111,28 @@ xy=$(where where-tab Checksums); [ -n "$xy" ] && gt_click "${xy% *}" "${xy#* }" 
 where press "Calculate All"; sleep 3
 shot checksums "$p"
 gt_quit
+fi
+
+# dialog VIEW: the file dialog's process, its window in this view.
+dialog() {
+  printf '[General]\nwidth=940\nheight=600\ndefault_view=%s\n' "$1" > "$XDG_CONFIG_HOME/arkha/chooser.conf"
+  gt_chooser; xdotool mousemove 2790 1090
+}
+printf '[file://%s/Pictures]\ninfo_panel=true\n[file://%s/Downloads]\nsort_by=mtime\nsort_desc=true\n' "$H" "$H" > "$XDG_CONFIG_HOME/arkha/chooser-folders.conf"
+if want open; then
+# A program asking for a picture to open.
+dialog icon
+gt_ask open OpenFile "File Upload" "folder=$H/Pictures" "filters=Images:image/*;All Files:*"
+gt_type "Mead"; sleep 6; gt_quiet
+shot open "$(top "File Upload")"
+gt_key Escape; gt_quit
+fi
+if want save; then
+# A program saving a file.
+dialog list
+gt_ask save SaveFile "Save As" "folder=$H/Downloads" "name=boarding-pass.pdf" "filters=PDF Document:*.pdf;All Files:*" "filter=All Files"
+sleep 2; gt_quiet
+shot save "$(top "Save As")"
+gt_key Escape; gt_quit
+fi
 gt_end

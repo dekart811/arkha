@@ -10,7 +10,7 @@ GT_CONF='show_thumbnails=always'
 "$GT_DIR/fixtures.sh" bench >/dev/null || exit 2
 gt_session "$@"
 
-cp -r "$GT_FIX/thumbtest" "$HOME/samples"
+cp -R "$GT_FIX/thumbtest" "$HOME/samples"
 # A bwrap that fails as it does where user namespaces aren't allowed.
 mkdir -p "$HOME/nosandbox"
 printf '#!/bin/sh\necho "bwrap: setting up uid map: Permission denied" >&2\nexit 1\n' > "$HOME/nosandbox/bwrap"

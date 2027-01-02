@@ -75,6 +75,17 @@
 
   <!-- Each release gets a line, newest first (see BUILDING.md). -->
   <releases>
+    <release version="1.4.0" date="2027-01-02">
+      <description>
+        <p>Arkha as the file dialog, its own and that of other programs:</p>
+        <ul>
+          <li>Programs that ask the desktop for their Open and Save dialogs, such as Firefox and Flatpak programs, can use Arkha's: off by default, turned on in Preferences, Behavior, Other Programs.</li>
+          <li>The dialog has Arkha's icon and list views, side pane, search, thumbnails and info panel, the files used last, and a sorting of its own for each folder.</li>
+          <li>Arkha's own dialogs, for Copy To, bookmarks, icons and folders in Preferences, are the same window.</li>
+          <li>The arrow of the column a list is sorted by is shown in new windows and tabs too, and the info panel keeps its width and can be made narrower.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.3.1" date="2026-12-28">
       <description>
         <p>Fixes the window no longer taking any clicks after the file operations button was clicked just as a copy finished.</p>

@@ -5,3 +5,6 @@ external-sources=true
 # `ls DIR | wc -l` and `ls DIR | tr '\n' ' '`: the tests list folders
 # whose names they made (plain ASCII), and compare ls's sorted listing.
 disable=SC2012
+# Curly quotes are meant: Arkha's texts have them, and the tests compare
+# those.
+disable=SC1111,SC1112

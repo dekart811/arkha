@@ -24,6 +24,19 @@ A fast graphical file manager for Linux, modelled on Caja (MATE). It uses your d
 </picture>
 </p>
 
+The file dialog that Firefox and other programs can use, to open and to save:
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/open-dark.png">
+  <img src="docs/screenshots/open-light.png" alt="The file dialog opening a picture: pictures as icons, the selected one in the info panel" width="49%">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/save-dark.png">
+  <img src="docs/screenshots/save-light.png" alt="The file dialog saving a file: a name to type, and the folder's files in a list sorted by date" width="49%">
+</picture>
+</p>
+
 ## Highlights
 
 - **Familiar:** menus, toolbar, path bar, side pane and tabs as in Caja, and notes, emblems, custom icons and bookmarks shared with it.
@@ -45,16 +58,16 @@ The [full list of features](docs/FEATURES.md) has every detail, and [the manual]
 
 Arkha opens big folders sooner and with less memory than Caja and Nemo, and scrolls through them with less work:
 
-| | Arkha 1.3.0 | Caja 1.28 | Nemo 6.8 |
+| | Arkha 1.4.0 | Caja 1.28 | Nemo 6.8 |
 |---|---|---|---|
-| Opening `/usr/lib` (4,594 items) | **1.39 s** | 1.83 s | 2.46 s |
-| Opening a folder of 20,000 files | **2.14 s** | 2.67 s | 3.13 s |
-| Memory with the 20,000 files open | **182 MB** | 232 MB | 231 MB |
-| CPU time for scrolling through them | **0.39 s** | 0.69 s | 2.52 s |
+| Opening `/usr/lib` (4,624 items) | **1.40 s** | 1.82 s | 2.03 s |
+| Opening a folder of 20,000 files | **2.03 s** | 2.66 s | 3.10 s |
+| Memory with the 20,000 files open | **221 MB** | 273 MB | 272 MB |
+| CPU time for scrolling through them | **0.38 s** | 0.71 s | 2.45 s |
 
 It also makes thumbnails only for the files in sight, not for the whole folder at once.
 
-Each program opened each folder three times in the same private, headless X server, on the same machine (8 virtual CPUs); the table shows the medians. A folder counts as open once the program's main thread goes idle. Measured on 25 November 2026 with [`tools/bench/compare.sh`](tools/bench/compare.sh), which you can run yourself: results differ from machine to machine, but the order shouldn't.
+Each program opened each folder three times in the same private, headless X server, on the same machine (8 virtual CPUs); the table shows the medians. A folder counts as open once the program's main thread goes idle. Measured on 2 January 2027 with [`tools/bench/compare.sh`](tools/bench/compare.sh), which you can run yourself: results differ from machine to machine, but the order shouldn't.
 
 ## Installing
 

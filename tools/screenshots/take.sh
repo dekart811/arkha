@@ -10,6 +10,7 @@
 # Build first (cargo build --release). Needs what the GUI tests need, and
 # metacity, the Papirus icon themes, the Cantarell font, the en_US.UTF-8
 # locale, ImageMagick (magick) and python-gobject. Takes about 3 minutes.
+# SHOTS="open save" take.sh: only the pictures named (see shots.sh).
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -22,7 +23,7 @@ mkdir -p "$root/docs/screenshots"
 for t in $themes; do
     bash "$here/shots.sh" x11 "$t"
     out=$root/target/gui-tests/screenshots-$t-x11
-    for n in icons split rename checksums; do
+    for n in ${SHOTS:-icons split rename checksums open save}; do
         cp "$out/$n.png" "$root/docs/screenshots/$n-$t.png"
     done
 done
